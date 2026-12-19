@@ -13,18 +13,18 @@ fail() { printf 'Oraforge POS: %s\n' "$*" >&2; exit 1; }
 [[ -f "$APP_DIR/dev-server.js" && -f "$APP_DIR/sqlite-store.js" ]] || fail "Could not find the local POS server files. Keep the complete repository together."
 [[ -f "$APP_DIR/www/sqlite-bridge.js" && -f "$APP_DIR/www/sqlite-desktop.js" ]] || fail "The browser SQLite bridge files are missing."
 
-command -v node >/dev/null 2>&1 || fail "Install Node.js 22.13 or newer."
-node -e 'const [major,minor]=process.versions.node.split(".").map(Number); if (major < 22 || (major === 22 && minor < 13)) process.exit(1); require("node:sqlite");' >/dev/null 2>&1   || fail "Oraforge POS requires Node.js 22.13 or newer with node:sqlite enabled."
-
-mkdir -p "$DATA_ROOT/logs" "$DATA_ROOT/backups"
-chmod 700 "$DATA_ROOT" "$DATA_ROOT/logs" "$DATA_ROOT/backups" 2>/dev/null || true
+[[ -f "$APP_ROOT/tools/ensure-node.sh" ]] || fail "The portable Node bootstrap is missing."
+mkdir -p "$DATA_ROOT/logs" "$DATA_ROOT/backups" "$DATA_ROOT/runtime"
+chmod 700 "$DATA_ROOT" "$DATA_ROOT/logs" "$DATA_ROOT/backups" "$DATA_ROOT/runtime" 2>/dev/null || true
+NODE_BIN="$(bash "$APP_ROOT/tools/ensure-node.sh" "$DATA_ROOT")" || fail "Could not prepare the local Node runtime."
+[[ -x "$NODE_BIN" ]] || fail "The local Node runtime is not executable."
 
 health_pid() {
-  node -e 'fetch(process.argv[1]).then(async r => { if (!r.ok) process.exit(1); const h=await r.json(); if (h.app!=="oraforge-pos" || h.storage!=="sqlite" || !Number.isInteger(h.pid)) process.exit(1); console.log(h.pid); }).catch(() => process.exit(1));' "$HEALTH_URL" 2>/dev/null
+  "$NODE_BIN" -e 'fetch(process.argv[1]).then(async r => { if (!r.ok) process.exit(1); const h=await r.json(); if (h.app!=="oraforge-pos" || h.storage!=="sqlite" || !Number.isInteger(h.pid)) process.exit(1); console.log(h.pid); }).catch(() => process.exit(1));' "$HEALTH_URL" 2>/dev/null
 }
 
 port_is_free() {
-  node -e 'const net=require("node:net"); const s=net.createServer(); s.once("error",()=>process.exit(1)); s.listen(3000,"127.0.0.1",()=>s.close(()=>process.exit(0)));' >/dev/null 2>&1
+  "$NODE_BIN" -e 'const net=require("node:net"); const s=net.createServer(); s.once("error",()=>process.exit(1)); s.listen(3000,"127.0.0.1",()=>s.close(()=>process.exit(0)));' >/dev/null 2>&1
 }
 
 running_pid="$(health_pid 2>/dev/null || true)"
@@ -45,7 +45,7 @@ else
 
   (
     cd "$APP_DIR"
-    nohup node dev-server.js >>"$DATA_ROOT/server.log" 2>&1 &
+    nohup "$NODE_BIN" dev-server.js >>"$DATA_ROOT/server.log" 2>&1 &
     echo $! >"$DATA_ROOT/server.pid"
   )
 
