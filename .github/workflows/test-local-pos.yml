@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24.24.0'
+      - name: Install locked POS test dependencies
+        run: npm ci --prefix capacitor
       - name: Validate launcher and source syntax
         run: |
           bash -n ./start-pos.sh ./stop-pos.sh ./tools/ensure-node.sh
