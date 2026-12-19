@@ -89,9 +89,9 @@ jobs:
       - name: Bundle Python backend with its CPython runtime
         shell: pwsh
         run: |
-          python -m pip install --disable-pip-version-check pyinstaller==6.16.0 -r requirements.txt tzdata
+          python -m pip install --disable-pip-version-check pyinstaller==6.16.0 -r legacy-python/requirements.txt tzdata
           $assets = (Resolve-Path static).Path
-          python -m PyInstaller --noconfirm --clean --onedir --name OraforgePOSPython --distpath dist/windows/OraforgePOS/runtime/python --workpath dist/windows/pybuild --specpath dist/windows/pybuild --add-data "$assets;static" --collect-all tzdata windows/legacy_backend.py --paths .
+          python -m PyInstaller --noconfirm --clean --onedir --name OraforgePOSPython --distpath dist/windows/OraforgePOS/runtime/python --workpath dist/windows/pybuild --specpath dist/windows/pybuild --add-data "$assets;static" --collect-all tzdata windows/legacy_backend.py --paths . --paths legacy-python
           if ($LASTEXITCODE -ne 0) { throw 'Python backend packaging failed' }
           if (!(Test-Path 'dist/windows/OraforgePOS/runtime/python/OraforgePOSPython/OraforgePOSPython.exe')) { throw 'Python EXE missing' }
       - name: Bundle eTIMS helper (no Python needed on customer PC)
