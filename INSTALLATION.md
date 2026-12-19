@@ -15,7 +15,7 @@ This branch runs a local web server and opens the POS portal in a normal browser
 2. Extract or clone the complete repository folder.
 3. Double-click `start-pos.bat`.
 
-The launcher starts `capacitor/dev-server.js` in local SQLite mode and opens `http://localhost:3000/pos` in a regular Edge/Chrome browser tab. It does not use Chrome/Edge app mode and does not run an installer.
+The launcher starts `capacitor/dev-server.js` in local SQLite mode and opens `http://localhost:3000/pos` in a regular Edge/Chrome browser tab. It does not use Chrome/Edge app mode and does not run an installer. Double-click `stop-pos.bat` to stop the server cleanly.
 
 The database is stored at `%LOCALAPPDATA%\\OraforgePOS\\pos.sqlite3`.
 
@@ -25,11 +25,11 @@ The database is stored at `%LOCALAPPDATA%\\OraforgePOS\\pos.sqlite3`.
 2. From the repository root, run:
 
 ```bash
-chmod +x ./start-pos.sh
+chmod +x ./start-pos.sh ./stop-pos.sh
 ./start-pos.sh
 ```
 
-The launcher opens `http://localhost:3000/pos`. The database is stored under `$XDG_DATA_HOME/OraforgePOS/pos.sqlite3`, or `~/.local/share/OraforgePOS/pos.sqlite3` when `XDG_DATA_HOME` is unset.
+Run `./stop-pos.sh` to stop the server. The launcher opens `http://localhost:3000/pos`. The database is stored under `$XDG_DATA_HOME/OraforgePOS/pos.sqlite3`, or `~/.local/share/OraforgePOS/pos.sqlite3` when `XDG_DATA_HOME` is unset.
 
 ## Existing local data migration
 
