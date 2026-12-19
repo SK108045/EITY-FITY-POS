@@ -1,27 +1,27 @@
-# Installation — Local SQLite Desktop POS
+# Run the local browser POS
 
-This branch is a local desktop deployment. It does not use Supabase, PostgreSQL, a hosted database URL, or the Vercel database API.
+This branch runs a local web server and opens the POS portal in a normal browser tab. It does not install or package a desktop application. The database is local SQLite; this branch does not use Supabase, PostgreSQL, a hosted database URL, or the Vercel database API.
 
 ## Requirements
 
 - Windows 10/11 or a modern Linux desktop.
-- Node.js 22.13 or later. The desktop server requires the built-in `node:sqlite` module.
-- Microsoft Edge or Chrome on Windows; any default desktop browser on Linux.
+- Node.js 22.13 or later. The local server uses the built-in `node:sqlite` module.
+- Microsoft Edge or Chrome on Windows; a default desktop browser on Linux.
 - Internet only for services such as M-Pesa/Swifta, SMS, image lookup and KRA eTIMS.
 
-## Windows source run
+## Windows
 
-1. Install Node.js 22.13+ and Microsoft Edge or Chrome.
-2. Extract/clone the complete repository.
+1. Install Node.js 22.13 or later and Microsoft Edge or Google Chrome.
+2. Extract or clone the complete repository folder.
 3. Double-click `start-pos.bat`.
 
-The launcher starts `capacitor/dev-server.js` in desktop mode and opens the POS at `http://localhost:3000/pos`. Its database is `%LOCALAPPDATA%\OraforgePOS\pos.sqlite3`.
+The launcher starts `capacitor/dev-server.js` in local SQLite mode and opens `http://localhost:3000/pos` in a regular Edge/Chrome browser tab. It does not use Chrome/Edge app mode and does not run an installer.
 
-The Windows portable ZIP/installer includes a bundled Node.js runtime. Customers using that package do not need to install Node.js separately.
+The database is stored at `%LOCALAPPDATA%\\OraforgePOS\\pos.sqlite3`.
 
-## Linux source run
+## Linux
 
-1. Install Node.js 22.13+ and a browser.
+1. Install Node.js 22.13 or later and a browser.
 2. From the repository root, run:
 
 ```bash
@@ -33,13 +33,13 @@ The launcher opens `http://localhost:3000/pos`. The database is stored under `$X
 
 ## Existing local data migration
 
-On first desktop launch, the app checks the browser profile's former POS IndexedDB and localStorage fallback. If the SQLite record table is empty, the bridge copies the existing records into SQLite in a single guarded import. It does not overwrite an SQLite database that already contains records.
+On first local-browser launch, the app checks the browser profile's former POS IndexedDB and localStorage fallback. If the SQLite record table is empty, the bridge copies the existing records into SQLite in a single guarded import. It does not overwrite an SQLite database that already contains records.
 
-Keep the browser profile and the OraforgePOS data folder until you have confirmed the migrated sales, products and settings. Use **Settings → Backup & restore** before moving devices.
+Keep the existing browser profile and the OraforgePOS data folder until you have confirmed the migrated sales, products and settings. Use **Settings → Backup & restore** before moving devices.
 
 ## Storage and operation
 
-- Operational POS data is stored in `pos.sqlite3`; it is not stored in the browser's IndexedDB in desktop mode.
+- Operational POS data is stored in `pos.sqlite3`; it is not stored in browser IndexedDB in local SQLite mode.
 - SQLite is opened by the local Node server and is accessed by the browser through same-origin loopback endpoints.
 - Database writes use SQLite transactions; the fiscal ledger uses revision-based compare-and-set so concurrent browser tabs cannot silently overwrite each other's updates.
 - Daily backups and provider configuration are stored beside the SQLite file in the OraforgePOS data directory.
