@@ -5,15 +5,17 @@ This branch runs a local web server and opens the POS portal in a normal browser
 ## Requirements
 
 - Windows 10/11 or a modern Linux desktop.
-- Node.js 22.13 or later. The local server uses the built-in `node:sqlite` module.
+- No separate Node.js installation is required. The launcher uses a compatible system runtime or downloads a verified portable Node.js 24.24.0 runtime on first launch.
 - Microsoft Edge or Chrome on Windows; a default desktop browser on Linux.
 - Internet only for services such as M-Pesa/Swifta, SMS, image lookup and KRA eTIMS.
 
 ## Windows
 
-1. Install Node.js 22.13 or later and Microsoft Edge or Google Chrome.
+1. Make sure Microsoft Edge or Google Chrome is installed.
 2. Extract or clone the complete repository folder.
 3. Double-click `start-pos.bat`.
+
+When a compatible Node.js runtime is not already installed, the BAT downloads and verifies the portable Node.js 24.24.0 runtime automatically. That first download needs internet access; later launches can work offline.
 
 The launcher starts `capacitor/dev-server.js` in local SQLite mode and opens `http://localhost:3000/pos` in a regular Edge/Chrome browser tab. It does not use Chrome/Edge app mode and does not run an installer. Double-click `stop-pos.bat` to stop the server cleanly.
 
@@ -21,8 +23,10 @@ The database is stored at `%LOCALAPPDATA%\\OraforgePOS\\pos.sqlite3`.
 
 ## Linux
 
-1. Install Node.js 22.13 or later and a browser.
+1. Make sure a browser is installed.
 2. From the repository root, run:
+
+The launcher uses a compatible Node.js runtime already on the computer or downloads and verifies Node.js 24.24.0 on first launch. The first-time download needs internet access when no compatible runtime is present.
 
 ```bash
 chmod +x ./start-pos.sh ./stop-pos.sh
