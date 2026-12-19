@@ -30,6 +30,7 @@ jobs:
         run: |
           bash -n ./start-pos.sh ./stop-pos.sh ./tools/ensure-node.sh
           node --check capacitor/dev-server.js
+          node --check capacitor/pawatax-local.js
           node --check capacitor/sqlite-store.js
           for file in capacitor/www/*.js; do node --check "$file"; done
           git diff --check
@@ -52,8 +53,10 @@ jobs:
           cached_node="$(PATH="$tool_path" "$tool_path/bash" ./tools/ensure-node.sh "$data_dir")"
           test "$cached_node" = "$node_bin"
 
-      - name: Run SQLite persistence tests
-        run: node --test capacitor/tests/sqlite-store.cjs
+      - name: Run SQLite persistence and PawaTax Local SDK tests
+        run: |
+          node --test capacitor/tests/sqlite-store.cjs
+          node --test capacitor/tests/pawatax-local.cjs
       - name: Run full POS regression suite (diagnostic)
         id: full-pos-regression
         continue-on-error: true

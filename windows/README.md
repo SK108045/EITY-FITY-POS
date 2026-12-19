@@ -36,6 +36,6 @@ The launcher reuses its selected Edge/Chrome browser profile and opens a normal 
 - Windows 10/11.
 - Microsoft Edge or Google Chrome.
 - Internet for the first portable Node download when no compatible Node.js 24.24.0+ runtime exists, and for online integrations such as M-Pesa/Swifta, SMS/Sozuri, product image lookup and KRA eTIMS.
-- The local Windows eTIMS companion remains a separate service; the POS browser portal can start without it.
+- KRA eTIMS invoicing connects to the local **PawaTax Local** Windows SDK background service (`127.0.0.1:17500`). Configure your PawaTax branch API key under **Settings → PawaTax Local SDK**; the POS browser portal can start without it, and KRA transmission is handled directly in PawaTax Desktop.
 
 CI on this branch validates the local server, SQLite persistence and the Windows BAT launcher. It does not build or publish a Windows installer or desktop executable.

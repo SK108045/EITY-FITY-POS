@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/*.cjs",
-    "test:etims": "node --test tests/etims.cjs",
+    "test:etims": "node --test tests/pawatax-local.cjs",
     "build": "echo 'Frontend ready in www/'",
     "cap": "cap",
     "build:bridge": "node prepare-provider-config.js && esbuild src/sqlite-bridge.js --bundle --format=iife --platform=browser --outfile=www/sqlite-bridge.js",

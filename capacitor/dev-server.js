@@ -226,8 +226,8 @@ async function handleRequest(req, res) {
     return send(405, { error: 'Method not allowed' });
   }
 
-  if (pathname.startsWith('/api/etims/')) {
-    require('./etims-windows').handle(req, res);
+  if (pathname.startsWith('/api/pawatax/')) {
+    require('./pawatax-local').handle(req, res);
     return;
   }
 
@@ -262,7 +262,7 @@ async function handleRequest(req, res) {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Oraforge-Etims, X-Oraforge-Shop'
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key, X-Oraforge-Shop'
     });
     return res.end();
   }
@@ -332,6 +332,13 @@ async function handleRequest(req, res) {
     }
   }
 
+  // Never serve SPA index.html for unknown API routes (including removed legacy /api/etims/*)
+  if (pathname.startsWith('/api/')) {
+    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ error: 'API endpoint not found.' }));
+    return;
+  }
+
   // If request has no extension, assume SPA route -> fallback to index.html
   if (!path.extname(pathname)) {
     const indexPath = path.join(WWW_DIR, 'index.html');
@@ -346,17 +353,6 @@ async function handleRequest(req, res) {
 
 function startServer(port, attempts = 0) {
   const server = http.createServer(handleRequest);
-
-  server.on('upgrade', (req, socket, head) => {
-    try {
-      const tunnel = require('./etims-tunnel-server');
-      const handled = tunnel.handleUpgrade(req, socket, head);
-      if (!handled) socket.destroy();
-    } catch (e) {
-      console.error('[Tunnel Upgrade Error]', e.message);
-      socket.destroy();
-    }
-  });
 
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE' && !DESKTOP && attempts < 10) {

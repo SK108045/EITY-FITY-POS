@@ -85,21 +85,29 @@ test('explicit Non-VAT overrides the shop default for this sale only',async()=>{
   assert.equal(rows.settings.tax_rate,16);assert.equal(paid.total_cents,116000);
 });
 
-test('invalid tax and unsupported VAT fiscal requests fail before saving payment or stock',async()=>{
+test('invalid tax fails before saving payment or stock, while all 5 KRA tax classifications A-E succeed',async()=>{
   for(const tax of [-1,14,17,NaN]) {
     const {local,rows}=fixture();
-    await assert.rejects(local.handle('/api/order/pay',{method:'POST',body:{order_id:1,payment_method:'cash',tax_rate:tax}}),/VAT/);
+    await assert.rejects(local.handle('/api/order/pay',{method:'POST',body:{order_id:1,payment_method:'cash',tax_rate:tax}}),/VAT|tax/i);
     assert.equal(rows.orders[0].status,'open');assert.equal(rows.items[0].stock_qty,5);
   }
-  const {local,rows}=fixture();
-  await assert.rejects(local.handle('/api/order/pay',{method:'POST',body:{order_id:1,payment_method:'cash',tax_rate:16,generate_etims:true,etims_shop_id:'retail'}}),/VAT/);
-  assert.equal(rows.orders[0].status,'open');assert.equal(rows.items[0].stock_qty,5);
+  for(const [code,expectedRate] of [['A',0],['B',16],['C',0],['D',0],['E',8]]) {
+    const {local}=fixture();
+    const paid=await local.handle('/api/order/pay',{method:'POST',body:{order_id:1,payment_method:'cash',tax_code:code}});
+    assert.equal(paid.tax_code,code);
+    assert.equal(paid.tax_rate,expectedRate);
+  }
 });
 
-test('rounding a tiny VAT amount to zero cannot silently issue a Non-VAT fiscal invoice',()=>{
-  const order={id:1,ticket_no:'FIXTURE-1',status:'paid',subtotal_cents:1,total_cents:1,tax_cents:0,tax_rate:16,discount_cents:0,payment_method:'cash',
-    items:[{name:'Fixture',qty:1,unit_price_cents:1,line_total_cents:1}]};
-  assert.throws(()=>core.windowsSnapshot(order,'fixture',{}, {name:'Fixture Buyer',pin:'A123456789B'}),/Non-VAT/);
+test('buildPawaTaxInvoice preserves all 5 tax classifications A-E and optional item classification code',()=>{
+  const order={id:1,ticket_no:'FIXTURE-1',status:'paid',subtotal_cents:10800,total_cents:10800,tax_cents:800,tax_rate:8,tax_code:'E',discount_cents:0,payment_method:'mpesa',
+    items:[{menu_item_id:7,name:'Fixture Fuel',qty:1,unit_price_cents:10800,line_total_cents:10800}]};
+  const payload=core.buildPawaTaxInvoice(order,{name:'Fixture Buyer',pin:'A123456789B'},{classification_code:'50202306'});
+  assert.equal(payload.external_id,'FIXTURE-1');
+  assert.equal(payload.payment_method,'mobile_money');
+  assert.equal(payload.items[0].tax_code,'E');
+  assert.equal(payload.items[0].classification_code,'50202306');
+  assert.equal(payload.customer.pin,'A123456789B');
 });
 
 test('checkout paints busy immediately and proceeds even when Windows pauses browser frames',async()=>{

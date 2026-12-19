@@ -27,7 +27,7 @@ try {
     catch [Threading.AbandonedMutexException] { $owned = $true }
     if (-not $owned) { throw 'Another Oraforge POS launch is starting. Please try again shortly.' }
 
-    foreach ($relative in @('capacitor\dev-server.js', 'capacitor\etims-windows.js', 'capacitor\sqlite-store.js', 'capacitor\www\sqlite-bridge.js', 'capacitor\www\sqlite-desktop.js', 'windows\ensure-node.ps1')) {
+    foreach ($relative in @('capacitor\dev-server.js', 'capacitor\pawatax-local.js', 'capacitor\sqlite-store.js', 'capacitor\www\sqlite-bridge.js', 'capacitor\www\sqlite-desktop.js', 'windows\ensure-node.ps1')) {
         if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $relative))) {
             throw 'POS server files or the browser SQLite bridge are missing. Keep the complete POS folder together.'
         }
