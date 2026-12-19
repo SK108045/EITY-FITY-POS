@@ -12,18 +12,18 @@ This branch runs the POS as a **local web server** and stores operational data i
 2. Extract or clone the complete repository folder.
 3. Double-click `start-pos.bat`.
 
-The BAT starts the local server and opens the POS portal in a regular Edge/Chrome browser tab at `http://localhost:3000/pos`. It does not open an app-mode window or install a desktop application.
+The BAT starts the local server and opens the POS portal in a regular Edge/Chrome browser tab at `http://localhost:3000/pos`. It does not open an app-mode window or install a desktop application. Double-click `stop-pos.bat` when you are finished to stop the local server.
 
 ### Linux
 
 Requirements: Node.js 22.13 or newer, a desktop browser, and `xdg-open`.
 
 ```bash
-chmod +x ./start-pos.sh
+chmod +x ./start-pos.sh ./stop-pos.sh
 ./start-pos.sh
 ```
 
-The launcher starts the local server and opens `http://localhost:3000/pos` in your default browser.
+The launcher starts the local server and opens `http://localhost:3000/pos` in your default browser. Run `./stop-pos.sh` to stop it cleanly.
 
 ## Local database and backups
 
