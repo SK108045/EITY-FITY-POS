@@ -4,18 +4,19 @@ The SQLite branch runs Oraforge POS as a local web server and opens the portal i
 
 ## Start the POS
 
-1. Install Node.js 22.13 or newer.
-2. Make sure Microsoft Edge or Google Chrome is installed.
-3. Extract or clone the complete repository folder.
-4. Double-click `start-pos.bat`.
+1. Make sure Microsoft Edge or Google Chrome is installed.
+2. Extract or clone the complete repository folder.
+3. Double-click `start-pos.bat`.
 
 The portal opens at `http://localhost:3000/pos`. The local Node server uses the built-in `node:sqlite` module and runs only on the local computer.
+
+You do not need to install Node.js manually. The launcher uses a compatible Node.js runtime already on the machine, or downloads and checksum-verifies the portable Node.js 24.24.0 ZIP into the OraforgePOS data folder on first launch. That first download needs internet access if a compatible runtime is not already installed. Subsequent launches can run offline.
 
 To stop the server, double-click `stop-pos.bat`.
 
 ## Local data
 
-The live SQLite database, browser profile, backups and merchant provider settings live under:
+The live SQLite database, browser profile, backups, logs and portable runtime live under:
 
 ```text
 %LOCALAPPDATA%\OraforgePOS\
@@ -23,6 +24,7 @@ The live SQLite database, browser profile, backups and merchant provider setting
   browser-edge\ or browser-chrome\
   backups\
   logs\
+  runtime\
 ```
 
 The database stays outside the source folder so updates do not replace sales data. Do not delete this directory when updating the POS.
@@ -31,9 +33,9 @@ The launcher reuses its selected Edge/Chrome browser profile and opens a normal 
 
 ## Requirements and integrations
 
-- Node.js 22.13 or later with `node:sqlite`.
+- Windows 10/11.
 - Microsoft Edge or Google Chrome.
-- Internet access only for integrations such as M-Pesa/Swifta, SMS/Sozuri, product image lookup and KRA eTIMS.
+- Internet for the first portable Node download when no compatible Node.js 24.24.0+ runtime exists, and for online integrations such as M-Pesa/Swifta, SMS/Sozuri, product image lookup and KRA eTIMS.
 - The local Windows eTIMS companion remains a separate service; the POS browser portal can start without it.
 
 CI on this branch validates the local server, SQLite persistence and the Windows BAT launcher. It does not build or publish a Windows installer or desktop executable.
