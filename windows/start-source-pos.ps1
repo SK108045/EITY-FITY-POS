@@ -83,7 +83,7 @@ try {
         $existingProcess = Get-CimInstance Win32_Process -Filter "ProcessId = $($health.pid)" -ErrorAction SilentlyContinue
         $commandLine = if ($existingProcess) { [string]$existingProcess.CommandLine } else { '' }
         $expectedServer = Join-Path $projectRoot 'capacitor\dev-server.js'
-        if (-not ($commandLine -and $commandLine.Contains($expectedServer, [StringComparison]::OrdinalIgnoreCase))) {
+        if (-not ($commandLine -and $commandLine.IndexOf($expectedServer, [StringComparison]::OrdinalIgnoreCase) -ge 0)) {
             throw 'Port 3000 is serving another Oraforge POS copy. Close that server before launching this copy; no process was stopped.'
         }
     } else {
