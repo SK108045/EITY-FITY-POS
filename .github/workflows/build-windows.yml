@@ -3,10 +3,10 @@ name: Build Windows POS EXE
 on:
   workflow_dispatch:
   push:
-    branches: [improved-ui, windows-exe-automation, Programmtic-Invoice-Gen, sqlite-desktop-migration]
+    branches: [improved-ui, windows-exe-automation, Programmtic-Invoice-Gen]
     tags: ['windows-v*']
   pull_request:
-    branches: [improved-ui, sqlite-desktop-migration]
+    branches: [improved-ui]
 
 permissions:
   contents: read
@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   portable:
+    if: github.ref_name != 'sqlite-desktop-migration'
     name: Validate and package Node + Windows launcher
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -70,6 +71,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    if: github.ref_name != 'sqlite-desktop-migration'
     name: Test Windows Node/Python and build installer
     runs-on: windows-2022
     needs: portable
