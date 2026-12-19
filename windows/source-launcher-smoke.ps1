@@ -8,6 +8,20 @@ if ($parseErrors.Count -gt 0) { throw "Launcher PowerShell syntax error: $($pars
 $source = Get-Content -LiteralPath $launcher -Raw
 if ($source -match '--app=') { throw 'Launcher must open a normal browser tab, not browser app mode.' }
 
+$scriptsToParse = @(
+    (Join-Path $PSScriptRoot 'start-source-pos.ps1'),
+    (Join-Path $PSScriptRoot 'stop-source-pos.ps1'),
+    (Join-Path $PSScriptRoot 'ensure-node.ps1')
+)
+foreach ($scriptPath in $scriptsToParse) {
+    $scriptTokens = $null
+    $scriptErrors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$scriptTokens, [ref]$scriptErrors) | Out-Null
+    if ($scriptErrors.Count -gt 0) {
+        throw ('PowerShell syntax error in ' + $scriptPath + ': ' + $scriptErrors[0].Message)
+    }
+}
+
 $health = $null
 try {
     $result = & $launcher -NoBrowser
