@@ -60,20 +60,23 @@ try {
 
     $browserFile = if ($browserKind -eq 'chrome') { 'chrome.exe' } else { 'msedge.exe' }
     $browserSubdirectory = if ($browserKind -eq 'chrome') { 'Google\Chrome\Application\chrome.exe' } else { 'Microsoft\Edge\Application\msedge.exe' }
-    $browserPaths = @()
-    foreach ($registryRoot in @('HKCU:', 'HKLM:')) {
-        $key = "$registryRoot\Software\Microsoft\Windows\CurrentVersion\App Paths\$browserFile"
-        if (Test-Path -LiteralPath $key) {
-            $value = (Get-ItemProperty -LiteralPath $key).'(default)'
-            if ($value) { $browserPaths += $value.Trim('"') }
+    $browser = @()
+    if (-not $NoBrowser) {
+        $browserPaths = @()
+        foreach ($registryRoot in @('HKCU:', 'HKLM:')) {
+            $key = "$registryRoot\Software\Microsoft\Windows\CurrentVersion\App Paths\$browserFile"
+            if (Test-Path -LiteralPath $key) {
+                $value = (Get-ItemProperty -LiteralPath $key).'(default)'
+                if ($value) { $browserPaths += $value.Trim('"') }
+            }
         }
+        $programFilesX86 = (Get-Item -Path 'Env:ProgramFiles(x86)' -ErrorAction SilentlyContinue).Value
+        foreach ($directory in @($env:ProgramFiles, $programFilesX86, $env:LOCALAPPDATA)) {
+            if ($directory) { $browserPaths += Join-Path $directory $browserSubdirectory }
+        }
+        $browser = @($browserPaths | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1)
+        if ($browser.Count -ne 1) { throw "Install $browserKind to open the POS portal. The launcher will not switch browser profiles automatically." }
     }
-    $programFilesX86 = (Get-Item -Path 'Env:ProgramFiles(x86)' -ErrorAction SilentlyContinue).Value
-    foreach ($directory in @($env:ProgramFiles, $programFilesX86, $env:LOCALAPPDATA)) {
-        if ($directory) { $browserPaths += Join-Path $directory $browserSubdirectory }
-    }
-    $browser = @($browserPaths | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1)
-    if ($browser.Count -ne 1) { throw "Install $browserKind to open the POS portal. The launcher will not switch browser profiles automatically." }
 
     $health = Read-LocalHealth
     if ($health) {
