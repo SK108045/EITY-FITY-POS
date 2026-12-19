@@ -92,7 +92,7 @@ def main():
     shutil.copytree(CAP / "www", app / "www", ignore=shutil.ignore_patterns("paystack.txt", "*.map"))
     shutil.copytree(ROOT / "chrome-extension", STAGE / "chrome-extension")
     for name in ("dev-server.js", "auto-backup.js", "sms.js", "swifta.js",
-                 "swifta-config.js", "swifta-contract.js", "etims-windows.js"):
+                 "swifta-config.js", "swifta-contract.js", "etims-windows.js", "sqlite-store.js"):
         shutil.copy2(CAP / name, app / name)
     (STAGE / "app/swifta.txt").write_text("", encoding="utf-8")
     (app / "sozuri-config.json").write_text(json.dumps(EMPTY_SOZURI, indent=2) + "\n", encoding="utf-8")

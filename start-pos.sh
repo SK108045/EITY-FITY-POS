@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+APP_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+APP_DIR="$APP_ROOT/capacitor"
+DATA_BASE="${XDG_DATA_HOME:-$HOME/.local/share}"
+DATA_ROOT="$DATA_BASE/OraforgePOS"
+POS_URL="http://localhost:3000/pos"
+HEALTH_URL="http://127.0.0.1:3000/api/local/health"
+
+fail() { printf 'Oraforge POS: %s\n' "$*" >&2; exit 1; }
+
+[[ -f "$APP_DIR/dev-server.js" && -f "$APP_DIR/sqlite-store.js" ]] || fail "Could not find the POS desktop server files. Keep the complete repository together."
+[[ -f "$APP_DIR/www/sqlite-bridge.js" && -f "$APP_DIR/www/sqlite-desktop.js" ]] || fail "The browser SQLite bridge files are missing."
+
+command -v node >/dev/null 2>&1 || fail "Install Node.js 22.13 or newer."
+node -e 'const [major,minor]=process.versions.node.split(".").map(Number); if (major < 22 || (major === 22 && minor < 13)) process.exit(1); require("node:sqlite");' >/dev/null 2>&1   || fail "Oraforge POS requires Node.js 22.13 or newer with node:sqlite enabled."
+
+mkdir -p "$DATA_ROOT/logs" "$DATA_ROOT/backups"
+chmod 700 "$DATA_ROOT" "$DATA_ROOT/logs" "$DATA_ROOT/backups" 2>/dev/null || true
+
+health_is_ours() {
+  node -e 'fetch(process.argv[1]).then(async r => { if (!r.ok) process.exit(1); const h=await r.json(); process.exit(h.app==="oraforge-pos" && h.storage==="sqlite" ? 0 : 1); }).catch(() => process.exit(1));' "$HEALTH_URL" >/dev/null 2>&1
+}
+
+port_is_free() {
+  node -e 'const net=require("node:net"); const s=net.createServer(); s.once("error",()=>process.exit(1)); s.listen(3000,"127.0.0.1",()=>s.close(()=>process.exit(0)));' >/dev/null 2>&1
+}
+
+if ! health_is_ours; then
+  port_is_free || fail "Port 3000 is already in use by another application or an older POS server. Close it, then start Oraforge POS again."
+  export POS_DESKTOP=1
+  export PORT=3000
+  export POS_PORT=3000
+  export POS_DATA_DIR="$DATA_ROOT"
+  export POS_BACKUP_DIR="$DATA_ROOT/backups"
+  export POS_BUILD="linux-sqlite"
+  export POS_INSTANCE="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || printf '%s-%s-%s' "$(date +%s)" "$$" "$RANDOM")"
+
+  (
+    cd "$APP_DIR"
+    nohup node dev-server.js >>"$DATA_ROOT/server.log" 2>&1 &
+    echo $! >"$DATA_ROOT/server.pid"
+  )
+
+  ready=0
+  for _ in $(seq 1 80); do
+    if health_is_ours; then ready=1; break; fi
+    sleep 0.25
+  done
+  [[ "$ready" -eq 1 ]] || fail "The local POS server did not become ready. Check $DATA_ROOT/server.log."
+fi
+
+if command -v xdg-open >/dev/null 2>&1; then
+  xdg-open "$POS_URL" >/dev/null 2>&1 &
+else
+  printf 'POS is ready at %s (install xdg-utils to open it automatically).\n' "$POS_URL"
+fi

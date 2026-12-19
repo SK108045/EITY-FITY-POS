@@ -485,6 +485,7 @@ const LocalPOS = {
       if (window.OraforgeDBReady) await window.OraforgeDBReady;
       if (window.OraforgeDB) return await window.OraforgeDB.get(key, fallback);
     } catch (e) {
+      if (window.OraforgeDB?.desktop) throw e;
       console.warn('Local DB read fallback:', e);
     }
     try {
@@ -500,6 +501,7 @@ const LocalPOS = {
         return;
       }
     } catch (e) {
+      if (window.OraforgeDB?.desktop) throw e;
       console.warn('Local DB write fallback:', e);
     }
     localStorage.setItem('fallback_' + key, JSON.stringify(value));
@@ -869,47 +871,16 @@ const LocalPOS = {
       await this.setShop('items', products, btype);
       await this.setShop('customers', customers, btype);
       window.OraforgeAutoBackup?.check();
-      if (typeof fetch === 'function') {
-        const activeShop = window.OraforgeShops?.activeShopId() || btype || 'retail';
-        fetch('/api/orders', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Oraforge-Shop': activeShop },
-          body: JSON.stringify({ ...order, shop_id: activeShop })
-        }).catch(e => console.warn('Cloud sync deferred:', e));
-      }
       return order;
     }
 
     if (cleanPath === '/api/orders' && method === 'GET') {
-      let orders = [];
-      const shopScope = window.OraforgeShops?.activeShopId() || btype || 'retail';
+      let orders = await this.getShop('orders', [], btype);
+      if (!Array.isArray(orders)) orders = [];
 
-      // 1. Try fetching live orders from Supabase cloud API first
-      if (typeof fetch === 'function') {
-        try {
-          const cloudUrl = '/api/orders?status=' + encodeURIComponent(url.searchParams.get('status') || '') +
-            '&shop_id=' + encodeURIComponent(shopScope) + '&limit=300';
-          const res = await fetch(cloudUrl, {
-            headers: { 'X-Oraforge-Shop': shopScope },
-            cache: 'no-store'
-          });
-          if (res.ok) {
-            const cloudOrders = await res.json();
-            if (Array.isArray(cloudOrders) && cloudOrders.length > 0) {
-              orders = cloudOrders;
-              await this.setShop('orders', orders, btype);
-            }
-          }
-        } catch (_) {}
-      }
-
-      // 2. If cloud didn't return orders, read from local IndexedDB
-      if (!orders || orders.length === 0) {
-        orders = await this.getShop('orders', [], btype);
-      }
-
-      // 3. Fallback to catalog if local is still completely empty
-      if (!orders || orders.length === 0) {
+      // Local SQLite is the only source of truth in desktop mode. The bundled
+      // catalogue remains an offline seed for clean browser-preview installs.
+      if (orders.length === 0 && !window.OraforgeDB?.desktop) {
         try {
           const res = await fetch('/buildmart_catalog.json');
           if (res.ok) {
@@ -930,18 +901,10 @@ const LocalPOS = {
 
     if (cleanPath === '/api/order' && method === 'GET') {
       const orderId = Number(url.searchParams.get('id'));
-      let order = null;
       const orders = await this.getShop('orders', [], btype);
-      if (Array.isArray(orders)) order = orders.find(o => o.id === orderId);
-
-      if (!order && typeof fetch === 'function') {
-        try {
-          const res = await fetch(`/api/order?id=${orderId}`, { cache: 'no-store' });
-          if (res.ok) order = await res.json();
-        } catch (_) {}
-      }
-
-      return order && window.OraforgeEtims ? (await window.OraforgeEtims.attach([order]))[0] : order || {};
+      const order = Array.isArray(orders) ? orders.find(o => Number(o.id) === orderId) : null;
+      if (!order) return {};
+      return window.OraforgeEtims ? (await window.OraforgeEtims.attach([order]))[0] : order;
     }
 
     if (cleanPath === '/api/payments') {

@@ -144,9 +144,87 @@ function serveFile(res, filePath, contentType) {
   });
 }
 
-function handleRequest(req, res) {
+async function handleRequest(req, res) {
   const parsedUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
   let pathname = decodeURIComponent(parsedUrl.pathname);
+
+  if (DESKTOP && pathname.startsWith('/api/local/db')) {
+    const store = require('./sqlite-store');
+    const send = (status, payload) => {
+      res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(payload));
+    };
+    const localOrigin = () => {
+      if (!req.headers.origin) return true;
+      try {
+        const origin = new URL(req.headers.origin);
+        const host = String(req.headers.host || '').toLowerCase();
+        return origin.protocol === 'http:' &&
+          ['localhost', '127.0.0.1', '::1', '[::1]'].includes(origin.hostname) &&
+          origin.host.toLowerCase() === host;
+      } catch (_) { return false; }
+    };
+    const readBody = (limit = 100 * 1024 * 1024) => new Promise((resolve, reject) => {
+      let raw = '';
+      let size = 0;
+      req.setEncoding('utf8');
+      req.on('data', chunk => {
+        size += Buffer.byteLength(chunk);
+        if (size > limit) {
+          reject(Object.assign(new Error('Request body is too large.'), { status: 413 }));
+          req.destroy();
+          return;
+        }
+        raw += chunk;
+      });
+      req.on('end', () => {
+        try { resolve(raw ? JSON.parse(raw) : {}); }
+        catch (_) { reject(Object.assign(new Error('Request body must be valid JSON.'), { status: 400 })); }
+      });
+      req.on('error', reject);
+    });
+
+    if (!localOrigin()) return send(403, { error: 'Local database requests must come from this POS window.' });
+    if (req.method === 'GET' && pathname === '/api/local/db/stats') return send(200, store.stats());
+    if (req.method === 'GET' && pathname === '/api/local/db/records') return send(200, { records: store.exportRecords() });
+
+    if (req.method === 'GET' && pathname === '/api/local/db/record') {
+      const key = parsedUrl.searchParams.get('key');
+      try { return send(200, store.getRecord(key)); }
+      catch (error) { return send(400, { error: error.message }); }
+    }
+
+    if (req.method === 'PUT' && pathname === '/api/local/db/record') {
+      try {
+        const body = await readBody();
+        return send(200, store.setRecord(parsedUrl.searchParams.get('key'), body.value));
+      } catch (error) { return send(error.status || 400, { error: error.message }); }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/local/db/compare-and-set') {
+      try {
+        const body = await readBody();
+        const result = store.compareAndSet(body.key, body.expected_revision, body.value);
+        return send(result.ok ? 200 : 409, result);
+      } catch (error) { return send(error.status || 400, { error: error.message }); }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/local/db/import-if-empty') {
+      try {
+        const body = await readBody();
+        return send(200, store.importIfEmpty(body.records));
+      } catch (error) { return send(error.status || 400, { error: error.message }); }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/local/db/replace') {
+      try {
+        const body = await readBody();
+        return send(200, store.replaceRecords(body.records));
+      } catch (error) { return send(error.status || 400, { error: error.message }); }
+    }
+
+    return send(405, { error: 'Method not allowed' });
+  }
 
   if (pathname.startsWith('/api/etims/')) {
     require('./etims-windows').handle(req, res);
@@ -154,8 +232,16 @@ function handleRequest(req, res) {
   }
 
   if (DESKTOP && pathname === '/api/local/health') {
+    const storage = require('./sqlite-store');
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ app: 'oraforge-pos', instance: process.env.POS_INSTANCE, build: process.env.POS_BUILD, pid: process.pid }));
+    res.end(JSON.stringify({
+      app: 'oraforge-pos',
+      storage: 'sqlite',
+      database: path.basename(storage.databasePath),
+      instance: process.env.POS_INSTANCE,
+      build: process.env.POS_BUILD,
+      pid: process.pid
+    }));
     return;
   }
 

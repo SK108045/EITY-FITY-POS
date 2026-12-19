@@ -9,7 +9,7 @@ $mutex=New-Object Threading.Mutex($false,'Local\OraforgePOS-Source-Launch')
 function Read-LocalHealth {
  try{
   $health=Invoke-RestMethod -Uri "$healthUrl/api/local/health" -TimeoutSec 5
-  if($health.app -eq 'oraforge-pos'){return $health}
+  if($health.app -eq 'oraforge-pos' -and $health.storage -eq 'sqlite'){return $health}
  }catch{}
  return $null
 }
@@ -20,7 +20,7 @@ function Test-LocalPort {
 try{
  try{$owned=$mutex.WaitOne(10000)}catch [Threading.AbandonedMutexException]{$owned=$true}
  if(-not $owned){throw 'Another Oraforge launch is starting. Please try again shortly.'}
- foreach($relative in @('capacitor\dev-server.js','capacitor\etims-windows.js','capacitor\www\sqlite-bridge.js')){
+ foreach($relative in @('capacitor\dev-server.js','capacitor\etims-windows.js','capacitor\sqlite-store.js','capacitor\www\sqlite-bridge.js','capacitor\www\sqlite-desktop.js')){
   if(-not (Test-Path -LiteralPath (Join-Path $projectRoot $relative))){throw 'POS source files or the built browser bridge are missing. Keep the complete POS folder.'}
  }
  # Reuse the exact profile and localhost origin containing the existing sales.
@@ -62,10 +62,17 @@ try{
    Start-Sleep -Milliseconds 250
   }
   $node=Get-Command node.exe -ErrorAction SilentlyContinue
-  if(-not $node){throw 'Install Node.js, then start Oraforge POS again.'}
+  if(-not $node){throw 'Install Node.js 22.13 or newer, then start Oraforge POS again.'}
+  $nodeVersion=& $node.Source --version
+  if($nodeVersion -notmatch '^v?(\d+)\.(\d+)'){throw 'Oraforge POS desktop mode requires Node.js 22.13 or newer (node:sqlite).'}
+  $nodeMajor=[int]$Matches[1];$nodeMinor=[int]$Matches[2]
+  if($nodeMajor -lt 22 -or ($nodeMajor -eq 22 -and $nodeMinor -lt 13)){throw 'Oraforge POS desktop mode requires Node.js 22.13 or newer (node:sqlite).'}
+  & $node.Source -e "require('node:sqlite')" 2>$null
+  if($LASTEXITCODE -ne 0){throw 'This Node.js installation does not include node:sqlite. Install Node.js 22.13 or newer.'}
   $logRoot=Join-Path $dataRoot 'logs'
   New-Item -ItemType Directory -Path $logRoot -Force|Out-Null
-  $env:POS_DESKTOP='1';$env:PORT='3000';$env:POS_PORT='3000'
+  New-Item -ItemType Directory -Path $dataRoot -Force|Out-Null
+  $env:POS_DESKTOP='1';$env:PORT='3000';$env:POS_PORT='3000';$env:POS_DATA_DIR=$dataRoot
   $env:POS_INSTANCE=[guid]::NewGuid().ToString('N')
   $env:POS_BUILD='windows-etims-source'
   $env:POS_BACKUP_DIR=Join-Path $dataRoot 'backups'

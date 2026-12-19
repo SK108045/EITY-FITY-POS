@@ -1,79 +1,52 @@
-# Oraforge eTIMS POS — Setup, Deployment & Machine Transfer Guide
+# Installation — Local SQLite Desktop POS
 
-Here is the complete, straightforward breakdown for transferring to a new machine and clearing out old test data.
+This branch is a local desktop deployment. It does not use Supabase, PostgreSQL, a hosted database URL, or the Vercel database API.
 
----
+## Requirements
 
-### 1. Does the Companion Need Any Installation BS?
-**NO.** Absolutely none.
-- **No Node.js install needed**: Node is already bundled inside `runtime\node.exe`.
-- **No Python or pip needed**: The signing engine is already compiled into `runtime\etims\OraforgeEtims\OraforgeEtims.exe`.
-- **No `npm install` needed**: All database drivers (`node_modules`) are pre-bundled.
-- **No terminal or CLI commands**: It is 100% plug-and-play. Double-clicking `Start-Cloud-Agent.cmd` does everything.
+- Windows 10/11 or a modern Linux desktop.
+- Node.js 22.13 or later. The desktop server requires the built-in `node:sqlite` module.
+- Microsoft Edge or Chrome on Windows; any default desktop browser on Linux.
+- Internet only for services such as M-Pesa/Swifta, SMS, image lookup and KRA eTIMS.
 
----
+## Windows source run
 
-### 2. What Does the New Machine Actually Need?
+1. Install Node.js 22.13+ and Microsoft Edge or Chrome.
+2. Extract/clone the complete repository.
+3. Double-click `start-pos.bat`.
 
-Only two things:
-1. **The Official KRA eTIMS Client**:
-   - In Kenya, any machine that signs official tax invoices must have the official KRA eTIMS software installed with the business's registered KRA PIN at `C:\eTIMS-Paypoint-Win` (or official KRA OSCU / VSCU).
-   - The companion **automatically auto-detects** the taxpayer PIN, branch code, and signing keys directly from the local eTIMS client on that PC (zero manual configuration required).
-2. **A Web Browser (Chrome or Edge)**:
-   - To open the POS at **`https://eity-fity-pos.vercel.app/pos`**.
+The launcher starts `capacitor/dev-server.js` in desktop mode and opens the POS at `http://localhost:3000/pos`. Its database is `%LOCALAPPDATA%\OraforgePOS\pos.sqlite3`.
 
----
+The Windows portable ZIP/installer includes a bundled Node.js runtime. Customers using that package do not need to install Node.js separately.
 
-### 3. Step-by-Step: How to Transfer to a New Machine
+## Linux source run
 
-#### Step 1: Copy the Companion Folder
-Copy your `C:\Oraforge-eTIMS-Companion` folder (via flash drive, zip, or network) onto the new computer at:
-`C:\Oraforge-eTIMS-Companion`
+1. Install Node.js 22.13+ and a browser.
+2. From the repository root, run:
 
-*(We have pre-configured `Start-Cloud-Agent.cmd` to automatically copy your configuration, taxpayer PIN, and verified UNSPSC defaults to the new computer on first launch).*
-
-#### Step 2: Start the Companion
-Open `C:\Oraforge-eTIMS-Companion` and double-click:
-👉 **`Start-Cloud-Agent.cmd`**
-
-You will see:
-```text
-[Local Helper] ✓ ONLINE on port 17383
-============================================================
-  🟢 WATCHING SUPABASE QUEUE (pos.etims_queue)
-  Sales made on Vercel will sign automatically in real-time!
-============================================================
+```bash
+chmod +x ./start-pos.sh
+./start-pos.sh
 ```
-*(Tip: Create a desktop shortcut for `Start-Cloud-Agent.cmd` so the cashier can start it when turning on the PC).*
 
-#### Step 3: Open the POS in the Browser
-Open Chrome/Edge and go to:
-👉 **`https://eity-fity-pos.vercel.app/pos`**
+The launcher opens `http://localhost:3000/pos`. The database is stored under `$XDG_DATA_HOME/OraforgePOS/pos.sqlite3`, or `~/.local/share/OraforgePOS/pos.sqlite3` when `XDG_DATA_HOME` is unset.
 
-Log in, and the cashier is ready to make sales immediately!
+## Existing local data migration
 
----
+On first desktop launch, the app checks the browser profile's former POS IndexedDB and localStorage fallback. If the SQLite record table is empty, the bridge copies the existing records into SQLite in a single guarded import. It does not overwrite an SQLite database that already contains records.
 
-### 4. How to Clear Old Test Data (Clean Slate)
+Keep the browser profile and the OraforgePOS data folder until you have confirmed the migrated sales, products and settings. Use **Settings → Backup & restore** before moving devices.
 
-When you are ready to hand over the system with zero test sales, here is how to clean it:
+## Storage and operation
 
-#### A. Clear Old Test Sales in Supabase (Keep Catalog & Settings)
-In your Supabase SQL Editor, run this single query:
-```sql
-TRUNCATE TABLE pos.order_items, pos.orders, pos.etims_queue CASCADE;
-```
-- **What this clears**: All test receipts, test tickets, and test queue history.
-- **What this preserves**: All your products, prices, categories, suppliers, and store settings remain 100% untouched.
+- Operational POS data is stored in `pos.sqlite3`; it is not stored in the browser's IndexedDB in desktop mode.
+- SQLite is opened by the local Node server and is accessed by the browser through same-origin loopback endpoints.
+- Database writes use SQLite transactions; the fiscal ledger uses revision-based compare-and-set so concurrent browser tabs cannot silently overwrite each other's updates.
+- Daily backups and provider configuration are stored beside the SQLite file in the OraforgePOS data directory.
+- Do not place the active database on a network-mounted folder or open it from multiple computers.
 
-#### B. Clear Cashier Browser Cache (On the New or Old Machine)
-On the browser at `https://eity-fity-pos.vercel.app/pos`:
-1. Press `F12` (or right-click → **Inspect**).
-2. Go to the **Application** tab → click **Storage** on the left menu.
-3. Click **"Clear site data"**.
-*(Or simply open an Incognito window or press `Ctrl + Shift + R`).*
+## eTIMS and payment notes
 
-#### C. If Wiping the Old Machine
-If you want to remove all traces of local invoices from the old machine before giving it away:
-1. Delete the companion folder: `C:\Oraforge-eTIMS-Companion`
-2. Delete the local cache folder: `%LOCALAPPDATA%\OraforgePOS`
+The Windows eTIMS companion remains a separate local Windows service. The Linux POS/database works independently, but official eTIMS signing through that companion is not provided by the Linux launcher.
+
+M-Pesa, SMS and other provider calls still require internet connectivity and merchant-specific configuration. Provider credentials are not bundled in the application.

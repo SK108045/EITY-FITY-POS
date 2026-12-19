@@ -52,7 +52,10 @@ const LocalAdmin = {
     try {
       if (window.OraforgeDBReady) await window.OraforgeDBReady;
       if (window.OraforgeDB) return await window.OraforgeDB.get(key, fallback);
-    } catch (err) { console.warn('Admin DB read fallback', err); }
+    } catch (err) {
+      if (window.OraforgeDB?.desktop) throw err;
+      console.warn('Admin DB read fallback', err);
+    }
     try {
       const raw = localStorage.getItem('fallback_' + key);
       return raw == null ? fallback : JSON.parse(raw);
@@ -63,7 +66,10 @@ const LocalAdmin = {
     try {
       if (window.OraforgeDBReady) await window.OraforgeDBReady;
       if (window.OraforgeDB) { await window.OraforgeDB.set(key, value); return; }
-    } catch (err) { console.warn('Admin DB write fallback', err); }
+    } catch (err) {
+      if (window.OraforgeDB?.desktop) throw err;
+      console.warn('Admin DB write fallback', err);
+    }
     localStorage.setItem('fallback_' + key, JSON.stringify(value));
   },
   nextId(rows) { return (rows || []).reduce((m, r) => Math.max(m, Number(r.id || 0)), 0) + 1; },
@@ -106,28 +112,8 @@ const LocalAdmin = {
     // Same shop-scoped orders collection used by the POS Sales History page.
     // This is intentionally read-only: viewing receipts never changes sales data.
     if (cleanPath === '/api/orders' && method === 'GET') {
-      let orderList = orders;
-      const shopScope = window.OraforgeShops?.activeShopId() || this.type() || 'retail';
-
-      if (typeof fetch === 'function') {
-        try {
-          const cloudUrl = '/api/orders?status=' + encodeURIComponent(url.searchParams.get('status') || '') +
-            '&shop_id=' + encodeURIComponent(shopScope) + '&limit=300';
-          const res = await fetch(cloudUrl, {
-            headers: { 'X-Oraforge-Shop': shopScope },
-            cache: 'no-store'
-          });
-          if (res.ok) {
-            const cloudOrders = await res.json();
-            if (Array.isArray(cloudOrders) && cloudOrders.length > 0) {
-              orderList = cloudOrders;
-              await this.set('orders', orderList);
-            }
-          }
-        } catch (_) {}
-      }
-
       const status = url.searchParams.get('status');
+      const orderList = Array.isArray(orders) ? orders : [];
       let rows = status ? orderList.filter(order => order.status === status) : orderList;
       rows = [...rows].sort((a, b) => parseOrderDate(b).getTime() - parseOrderDate(a).getTime());
       return window.OraforgeEtims ? window.OraforgeEtims.attach(rows) : rows;
@@ -135,15 +121,7 @@ const LocalAdmin = {
     if (cleanPath === '/api/order' && method === 'GET') {
       const orderId = Number(url.searchParams.get('id'));
       if (!Number.isSafeInteger(orderId) || orderId <= 0) throw new Error('Invalid receipt number.');
-      let order = orders.find(row => Number(row.id) === orderId);
-
-      if (!order && typeof fetch === 'function') {
-        try {
-          const res = await fetch(`/api/order?id=${orderId}`, { cache: 'no-store' });
-          if (res.ok) order = await res.json();
-        } catch (_) {}
-      }
-
+      const order = orders.find(row => Number(row.id) === orderId);
       if (!order) throw new Error('Receipt could not be found in this shop.');
       return window.OraforgeEtims ? (await window.OraforgeEtims.attach([order]))[0] : order;
     }

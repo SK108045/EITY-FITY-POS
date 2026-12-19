@@ -1,129 +1,51 @@
-# Oraforge POS — automated Windows EXE builds
+# Oraforge POS — Windows desktop builds
 
-Windows packaging is maintained on `improved-ui` alongside the POS UI.
-The Windows version uses the existing
-Capacitor web UI and IndexedDB (desktop browser), a bundled official Windows
-Node.js runtime, a self-contained frozen Python backend (with embedded CPython), and a Go launcher. **No Android APK conversion, Python,
-or Node.js installation on the customer's PC is needed.**
+The Windows desktop app runs the existing POS web UI in Edge/Chrome, served by a local Node.js process. The operational database is a local SQLite file accessed through Node's built-in `node:sqlite` module — not browser IndexedDB and not a remote PostgreSQL/Supabase service.
 
 ## Downloads
 
-Every push to `improved-ui` automatically starts **Build Windows POS EXE**.
-For a manual build, use **Actions > Build Windows POS EXE > Run workflow**
-and select `improved-ui`. Once the jobs pass, download:
+The GitHub Actions workflow builds the portable Windows ZIP and installer. The portable package contains `OraforgePOS.exe`, a verified bundled Node.js runtime, app assets, the SQLite store module, `pos.sqlite3` seed file when present, `Stop POS.cmd`, and checksums.
 
-- `oraforge-pos-windows-portable`: ZIP containing `OraforgePOS.exe`,
-  bundled Node.js, app assets, `Stop POS.cmd`, optional Python legacy backend, and SHA256 checksum.
-- `oraforge-pos-windows-installer`: single-file Windows installer EXE,
-  with Start menu and optional desktop shortcuts, and its SHA256 checksum.
+The packaged launcher opens the POS at `http://localhost:3000/pos`. Customers do not need to install Node.js separately.
 
-Artifacts expire after 30 days. To retain release downloads, create and push
-a tag named `windows-v1.0.0` (or `windows-v1.0.1`, etc.) *from the
-tested branch*. The tag build will create a GitHub Release containing both
-the portable ZIP and installer EXE.
+## Local data
 
-The CI pipeline: npm ci -> JavaScript tests -> fetch SHA256-verified official
-Node for Windows -> build esbuild browser SQLite bridge with **blank** native
-provider credentials -> cross-compile Go launcher for Windows -> package ZIP ->
-verify ZIP, Windows PE binaries, and no bundled keys -> run desktop Node smoke
-test on Linux -> freeze the separate legacy Python backend using PyInstaller ->
-run the real Node and Python executables on Windows -> compile Inno Setup per-user installer -> upload download artifacts.
+The live SQLite database, browser profile, backups and merchant provider settings live under:
 
-## Edit locally and build through GitHub
-
-Use the same `improved-ui` branch for UI edits and Windows releases:
-
-```sh
-git fetch origin
-git switch improved-ui
-git pull --ff-only
-npm ci --prefix capacitor
-npm run build:bridge --prefix capacitor
-bash ./start-apk-browser.sh
+```text
+%LOCALAPPDATA%\OraforgePOS\
+  pos.sqlite3
+  browser-edge\ or browser-chrome\
+  backups\
+  swifta.txt
+  sozuri-config.json
 ```
 
-Open `http://localhost:3000/pos` to test locally. After reviewing and
-committing your changes, run `git push origin improved-ui`. GitHub Actions
-then builds the installer and portable ZIP from that pushed commit.
-Download the outputs from the successful run's Artifacts section.
+The database stays outside the application folder so updates do not replace sales data. Do not delete this directory during an update or uninstall unless the merchant has exported and retained a backup.
 
-## Running on a client PC
+On first desktop launch, a clean SQLite record store imports existing POS records from the selected browser profile's IndexedDB/localStorage. The import is atomic and runs only when SQLite is empty. Keep the original browser profile and data folder until the migrated data has been verified.
 
-Use Windows 10/11 x64. Run the installer once, or extract the entire
-portable ZIP and double-click `OraforgePOS.exe`. Edge is preferred;
-Chrome is the fallback. The app opens a dedicated browser window with
-`http://localhost:3000/pos`. It works offline for local core POS sales;
-payment requests, SMS, and eTIMS need internet.
+## Build pipeline
 
-**Never copy only the launcher EXE** from the portable ZIP. It depends on
-the neighboring `runtime/` and `app/` folders. The installer version
-packages these automatically into one EXE for distribution.
+The CI pipeline installs the locked Capacitor dependencies, runs JavaScript tests, bundles the browser bridge with blank native provider credentials, downloads and verifies the official Windows Node runtime, compiles the Go launcher, packages the SQLite store, runs desktop server/database smoke tests, and builds the installer.
 
-User browser data, automatic backups and merchant provider settings live at
-`%LOCALAPPDATA%\OraforgePOS` outside the program directory. Installing a
-new app version must not erase that directory. Do not delete the browser
-profile or clear the site's data. Export/restore JSON backups from
-Settings > Backup & restore when migrating devices; copy backups off-PC.
+To build locally on Linux with Python 3, curl, Go, and Node.js/npm:
 
-For M-Pesa onboarding: use the POS's local Swifta setup flow to enter each
-client's key. The server writes the merchant key to
-`%LOCALAPPDATA%\OraforgePOS\swifta.txt`. For SMS, configure
-`%LOCALAPPDATA%\OraforgePOS\sozuri-config.json` on the client's PC
-with `project`, `apiKey`, `from`, `channel` and `type`.
-**Neither key is bundled into the downloadable installer.** The build
-intentionally seeds blank defaults on first launch, without overwriting
-existing per-user values.
-
-## Updating or removing
-
-Close all POS browser windows; use `Stop POS.cmd` (or the Start menu shortcut)
-before updating. Run the newer installer to replace the application.
-Uninstalling keeps merchant-specific browser data/backups under AppData;
-back them up before manually deleting that directory.
-
-## Local developer build
-
-On Linux with Python 3, curl, Go, and Node.js/npm:
-
-```sh
-cd capacitor && npm ci && cd ..
+```bash
+npm ci --prefix capacitor
 python3 windows/build.py
 python3 windows/verify_package.py
 POS_TEST_SERVER=dist/windows/OraforgePOS/app/capacitor/dev-server.js node --test windows/server-smoke.cjs
 ```
 
-The local Linux build produces a **Node-only staging ZIP**. Run the GitHub Actions workflow for the complete Node + Python distribution and installer.
-Builds always use blank native provider keys and never package tracked
-`swifta.txt`, `sozuri-config.json` credentials, or `www/paystack.txt`.
+The packaged build includes the Node runtime; source-mode development uses the Node.js installation on the developer's PC and requires Node.js 22.13 or later.
 
-## Required customer acceptance tests
+## Provider settings
 
-CI tests server start/stop, routes, runtime, archive integrity, and credentials
-on a real Windows runner. Before distributing to customers, also manually test
-shop registration, cash sale, barcode scanning, printing to the actual receipt
-printer, M-Pesa with a merchant-provided key, SMS, eTIMS popups, backup restore,
-Windows restart, and an in-place app update. A CI runner cannot prove external
-hardware and provider integrations work.
+M-Pesa/Swifta and SMS/Sozuri credentials are stored per device under `%LOCALAPPDATA%\OraforgePOS`. They are not bundled into the installer. Payment and SMS provider calls need internet connectivity.
 
-Unsigned installers may trigger Windows SmartScreen. Production deployment
-should use a trusted Authenticode code-signing certificate.
+The local Windows eTIMS companion remains part of the Windows package. Do not assume the Linux source launcher provides the Windows signing helper.
 
-## Bundled Python runtime and two distinct servers
+## Acceptance testing
 
-Both Node and Python are included in the **final GitHub Actions ZIP/installer**.
-The main `OraforgePOS.exe` automatically launches the Node POS server at
-`127.0.0.1:3000` and opens the improved UI in Edge/Chrome.
-
-Python is bundled via PyInstaller (CPython plus Python library dependencies);
-its separate, older Python HTTP POS backend is available at
-`runtime\python\OraforgePOSPython\OraforgePOSPython.exe`.
-It is **not launched by default**, because it presents a different legacy POS
-interface backed by a different SQLite database. Launching both would create
-two confusing, unconnected stores rather than integrating their data.
-
-If required for backward compatibility, launch the Python backend separately.
-It listens only on `127.0.0.1:5000`, maintains an isolated database under
-`%LOCALAPPDATA%\OraforgePOS\legacy`, and needs no Python installation.
-The Node server does **not** proxy API calls to the Python backend: the
-improved-ui app calls Node directly. Cross-server integration would require
-a separate, tested data and API migration.
+Before distributing a release, test shop registration, cash sale, stock adjustment, sales history, receipt printing, backup/restore, restart with existing data, in-place update, M-Pesa with a merchant-provided key, SMS and eTIMS with the Windows helper. CI checks the server and SQLite persistence; it cannot prove external hardware or provider integrations work.

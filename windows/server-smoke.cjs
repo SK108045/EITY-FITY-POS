@@ -22,11 +22,25 @@ test('desktop server readiness, fixed port, packaged assets, external data and s
   let ready;
   for(let i=0;i<80;i++) { try {ready=await fetch(base+'/api/local/health'); if(ready.ok)break;}catch{} await new Promise(r=>setTimeout(r,50)); }
   assert.ok(ready?.ok,'server starts');
-  const health = await ready.json(); assert.equal(health.instance,'test-instance'); assert.equal(health.build,'test-build');
+  const health = await ready.json(); assert.equal(health.instance,'test-instance'); assert.equal(health.build,'test-build'); assert.equal(health.storage,'sqlite');
   for(const route of ['/pos','/admin.html']) {
    const html = await (await fetch(base+route)).text(); assert.ok(html.includes('/auto-backup.js')); assert.ok(!html.includes('__dev_live_reload'));
   }
   assert.equal((await fetch(base+'/sqlite-bridge.js')).status,200);
+  const put = await fetch(base+'/api/local/db/record?key=shop%3Atest%3Asettings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({value:{business_name:'Test Shop'}})});
+  assert.equal(put.status,200);
+  const saved = await put.json(); assert.equal(saved.revision,1);
+  const get = await (await fetch(base+'/api/local/db/record?key=shop%3Atest%3Asettings')).json();
+  assert.deepEqual(get.value,{business_name:'Test Shop'});
+  const cas = await fetch(base+'/api/local/db/compare-and-set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:'shop:test:settings',expected_revision:1,value:{business_name:'Updated Shop'}})});
+  assert.equal(cas.status,200); assert.equal((await cas.json()).revision,2);
+  const stale = await fetch(base+'/api/local/db/compare-and-set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:'shop:test:settings',expected_revision:1,value:{business_name:'Overwritten'}})});
+  assert.equal(stale.status,409);
+  const protectedOrigin = await fetch(base+'/api/local/db/stats',{headers:{Origin:'http://evil.example'}});
+  assert.equal(protectedOrigin.status,403);
+  const imported = await fetch(base+'/api/local/db/import-if-empty',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({records:[['legacy:record',{keep:true}]]})});
+  assert.equal((await imported.json()).imported,false,'first-run import must never overwrite a non-empty SQLite file');
+
   assert.equal((await (await fetch(base+'/api/admin/sms/config')).json()).configured,true);
   assert.equal((await (await fetch(base+'/api/local/swifta-key')).json()).configured,true);
   const data={format:'oraforge-pos-backup',version:1,records:[['shop:test:settings',{}]],preferences:{}};

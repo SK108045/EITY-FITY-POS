@@ -3,10 +3,10 @@ name: Build Windows POS EXE
 on:
   workflow_dispatch:
   push:
-    branches: [improved-ui, windows-exe-automation, Programmtic-Invoice-Gen]
+    branches: [improved-ui, windows-exe-automation, Programmtic-Invoice-Gen, sqlite-desktop-migration]
     tags: ['windows-v*']
   pull_request:
-    branches: [improved-ui]
+    branches: [improved-ui, sqlite-desktop-migration]
 
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: capacitor/package-lock.json
       - uses: actions/setup-go@v5

@@ -11,7 +11,8 @@ ARCHIVE = ROOT / "dist/windows/OraforgePOS-Windows-x64.zip"
 STAGE = ROOT / "dist/windows/OraforgePOS"
 NEEDED = [
     "OraforgePOS.exe", "pos.sqlite3", "Stop POS.cmd", "runtime/node.exe",
-    "app/capacitor/dev-server.js", "app/capacitor/www/sqlite-bridge.js",
+    "app/capacitor/dev-server.js", "app/capacitor/sqlite-store.js",
+    "app/capacitor/www/sqlite-bridge.js", "app/capacitor/www/sqlite-desktop.js",
     "app/capacitor/www/index.html", "app/capacitor/www/admin.html",
     "app/capacitor/sozuri-config.json", "app/swifta.txt", "build-info.json",
 ]
@@ -30,6 +31,7 @@ def verify():
         assert not sms.get("project"), "SMS provider configuration bundled"
         bundled_bridge = z.read("OraforgePOS/app/capacitor/www/sqlite-bridge.js")
         assert len(bundled_bridge) > 1000, "Browser bridge is empty"
+        assert b"node:sqlite" in z.read("OraforgePOS/app/capacitor/sqlite-store.js"), "SQLite store module missing"
         info = json.loads(z.read("OraforgePOS/build-info.json"))
         assert info["platform"] == "windows-x64" and info["provider_keys_included"] is False
         assert z.read("OraforgePOS/OraforgePOS.exe")[:2] == b"MZ", "Launcher not Windows PE"

@@ -197,7 +197,7 @@ func run() error {
 	folder := filepath.Dir(exe)
 	node := filepath.Join(folder, "runtime", "node.exe")
 	app := filepath.Join(folder, "app", "capacitor")
-	for _, file := range []string{node, filepath.Join(app, "dev-server.js"), filepath.Join(app, "www", "sqlite-bridge.js")} {
+	for _, file := range []string{node, filepath.Join(app, "dev-server.js"), filepath.Join(app, "sqlite-store.js"), filepath.Join(app, "www", "sqlite-bridge.js"), filepath.Join(app, "www", "sqlite-desktop.js")} {
 		if !exists(file) {
 			return errors.New("POS files are missing. Extract the entire ZIP into a folder before opening OraforgePOS.exe. Keep runtime and app beside the EXE.")
 		}
