@@ -18,7 +18,7 @@ const databasePath = path.resolve(process.env.POS_DATABASE_PATH || path.join(dat
 fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
 
 const database = new DatabaseSync(databasePath);
-database.exec(\`
+database.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = FULL;
   PRAGMA foreign_keys = ON;
@@ -29,21 +29,21 @@ database.exec(\`
     revision INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
-\`);
+`);
 
 try { fs.chmodSync(databasePath, 0o600); } catch (_) {}
 
 const selectRecord = database.prepare(
   'SELECT key, value, revision, updated_at FROM pos_records WHERE key = ? LIMIT 1'
 );
-const insertRecord = database.prepare(\`
+const insertRecord = database.prepare(`
   INSERT INTO pos_records (key, value, revision, updated_at)
   VALUES (?, ?, 1, CURRENT_TIMESTAMP)
   ON CONFLICT(key) DO UPDATE SET
     value = excluded.value,
     revision = pos_records.revision + 1,
     updated_at = CURRENT_TIMESTAMP
-\`);
+`);
 
 function validateKey(key) {
   if (typeof key !== 'string' || !key.trim() || key.length > 1024) {
