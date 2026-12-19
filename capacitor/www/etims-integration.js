@@ -682,13 +682,25 @@
             </select>
             <small style="display:block;margin-top:4px;font-size:12px;color:var(--muted);">Required. All 5 tax codes (A, B, C, D, E) can still be switched per sale.</small>
           </div>
-          <div class="form-group">
-            <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--muted);">Default KRA Item Classification Code *</label>
-            <div style="display:flex;gap:6px;">
-              <input class="field" id="ptxDefaultClassCode" maxlength="10" required placeholder="e.g. 50202306" style="flex:1;">
+          <div class="form-group" style="grid-column: 1 / -1;">
+            <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--muted);">Default KRA Item Classification (Default category) *</label>
+            <div class="ptx-quick-class-grid" id="ptxQuickClassGrid" role="group" aria-label="Global default KRA categories">
+              ${(core.BROAD_CLASSIFICATION_DEFAULTS || [
+                { code: '99010000', name: 'General Goods' },
+                { code: '99020000', name: 'General Services' },
+                { code: '99030000', name: 'Goods or Services' },
+              ]).map((item) => `
+                <button type="button" class="ptx-quick-class-card" data-quick-class="${e(item.code)}" aria-pressed="false">
+                  <span class="ptx-quick-class-name">${e(item.name)}</span>
+                  <span class="ptx-quick-class-code">${e(item.code)}</span>
+                </button>
+              `).join('')}
+            </div>
+            <div style="display:flex;gap:6px;margin-top:8px;">
+              <input class="field" id="ptxDefaultClassCode" maxlength="10" required placeholder="Select a default category above or enter/search a specific KRA code" style="flex:1;">
               <button type="button" class="secondary" id="ptxSearchClassBtn" style="white-space:nowrap;">Lookup</button>
             </div>
-            <small style="display:block;margin-top:4px;font-size:12px;color:var(--muted);">Required. Click Lookup to search KRA classifications directly from PawaTax Desktop.</small>
+            <small style="display:block;margin-top:4px;font-size:12px;color:var(--muted);">Required. Pick one of the 3 global defaults above (just like PawaTax web), or click Lookup to search specific KRA categories.</small>
           </div>
         </div>
         <div id="ptxClassLookupBox" hidden style="margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);">
@@ -715,6 +727,24 @@
     const apiKeyHint = card.querySelector('#ptxApiKeyHint');
     const taxSelect = card.querySelector('#ptxDefaultTaxCode');
     const classInput = card.querySelector('#ptxDefaultClassCode');
+    const quickCards = [...card.querySelectorAll('[data-quick-class]')];
+
+    const syncQuickClassHighlight = () => {
+      const current = classInput.value.trim();
+      quickCards.forEach((btn) => {
+        const active = btn.dataset.quickClass === current;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+    };
+
+    quickCards.forEach((btn) => {
+      btn.onclick = () => {
+        classInput.value = btn.dataset.quickClass;
+        syncQuickClassHighlight();
+      };
+    });
+    classInput.addEventListener('input', syncQuickClassHighlight);
 
     const renderStatusDetails = (st) => {
       badge.innerHTML = statusBadgeHtml(st);
@@ -765,6 +795,7 @@
                 return `<option value="${e(c.code)}">${e(`${c.code} — ${c.name} (${suffix})`)}</option>`;
               }).join(''));
         classInput.value = cfg.default_classification_code || '';
+        syncQuickClassHighlight();
         apiKeyHint.textContent = cfg.configured
           ? `Connected key: ${cfg.api_key_masked} (auto-port ${cfg.port})${cfg.env_override ? ' · env override' : ''}`
           : `Not connected yet (auto-port ${cfg.port}).`;
@@ -785,7 +816,7 @@
           throw Error('Please select a Default KRA Tax Code (A–E).');
         }
         if (!classInput.value.trim()) {
-          throw Error('Please enter or Lookup a Default KRA Item Classification Code.');
+          throw Error('Please select a default category or enter a KRA Item Classification Code.');
         }
         const patch = {
           default_tax_code: taxSelect.value,
@@ -835,14 +866,6 @@
     const lookupBox = card.querySelector('#ptxClassLookupBox');
     const classQuery = card.querySelector('#ptxClassQuery');
     const classResults = card.querySelector('#ptxClassResults');
-    card.querySelector('#ptxSearchClassBtn').onclick = async () => {
-      lookupBox.hidden = !lookupBox.hidden;
-      if (!lookupBox.hidden) {
-        try { await connectTypedKeyIfPresent(); } catch (_) {}
-        classQuery.focus();
-      }
-    };
-    card.querySelector('#ptxClassSearchClose').onclick = () => { lookupBox.hidden = true; };
     const runClassSearch = async () => {
       classResults.textContent = 'Searching PawaTax Desktop classifications…';
       try {
@@ -863,6 +886,7 @@
         classResults.querySelectorAll('.ptx-class-option').forEach((btn) => {
           btn.onclick = () => {
             classInput.value = btn.dataset.code;
+            syncQuickClassHighlight();
             lookupBox.hidden = true;
           };
         });
@@ -870,6 +894,14 @@
         classResults.textContent = err.message;
       }
     };
+    card.querySelector('#ptxSearchClassBtn').onclick = async () => {
+      lookupBox.hidden = !lookupBox.hidden;
+      if (!lookupBox.hidden) {
+        classQuery.focus();
+        runClassSearch();
+      }
+    };
+    card.querySelector('#ptxClassSearchClose').onclick = () => { lookupBox.hidden = true; };
     card.querySelector('#ptxClassSearchGo').onclick = runClassSearch;
     classQuery.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') { ev.preventDefault(); runClassSearch(); }

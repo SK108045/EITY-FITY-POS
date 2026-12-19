@@ -135,8 +135,16 @@ function startMockPawaTax(expectedApiKey) {
   return { server, seen };
 }
 
-test('etims-core supports all 5 KRA tax codes (A-E), discount allocation, and customer validation', () => {
+test('etims-core supports all 5 KRA tax codes (A-E), 3 global default categories, discount allocation, and customer validation', () => {
   assert.deepEqual(core.TAX_CODES.map((c) => c.code), ['A', 'B', 'C', 'D', 'E']);
+  assert.deepEqual(
+    core.BROAD_CLASSIFICATION_DEFAULTS,
+    [
+      { code: '99010000', name: 'General Goods' },
+      { code: '99020000', name: 'General Services' },
+      { code: '99030000', name: 'Goods or Services' },
+    ]
+  );
   assert.equal(core.taxRateForCode('A'), 0);
   assert.equal(core.taxRateForCode('B'), 16);
   assert.equal(core.taxRateForCode('C'), 0);

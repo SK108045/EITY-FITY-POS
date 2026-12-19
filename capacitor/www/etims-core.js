@@ -17,6 +17,12 @@
     { code: 'E', name: '8% VAT', rate: 8, label: 'E — 8% VAT (included)', supported: true },
   ];
 
+  const BROAD_CLASSIFICATION_DEFAULTS = [
+    { code: '99010000', name: 'General Goods' },
+    { code: '99020000', name: 'General Services' },
+    { code: '99030000', name: 'Goods or Services' },
+  ];
+
   const TAX_CODE_MAP = Object.fromEntries(TAX_CODES.map((entry) => [entry.code, entry]));
 
   const escape = (value) =>
@@ -360,6 +366,7 @@
   return {
     TAX_CODES,
     TAX_CODE_MAP,
+    BROAD_CLASSIFICATION_DEFAULTS,
     escape,
     text,
     cents,

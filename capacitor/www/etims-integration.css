@@ -31,6 +31,13 @@
 .ptx-pill-muted{background:var(--line,#e5e7eb);color:var(--muted,#4b5563)}
 
 /* Settings & Info panels */
+.ptx-quick-class-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.ptx-quick-class-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);cursor:pointer;text-align:left;transition:border-color .15s,background .15s,box-shadow .15s}
+.ptx-quick-class-card:hover{border-color:#176349;background:var(--panel)}
+.ptx-quick-class-card.active{border-color:#176349;background:#ecfdf5;color:#14532d;box-shadow:0 0 0 1px #176349}
+[data-theme="dark"] .ptx-quick-class-card.active{background:#064e3b;color:#ecfdf5;border-color:#34d399;box-shadow:0 0 0 1px #34d399}
+.ptx-quick-class-name{font-size:13px;font-weight:700;line-height:1.25}
+.ptx-quick-class-code{font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;opacity:.8}
 .ptx-status-panel{padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);line-height:1.5}
 .ptx-status-ok{border-color:#86efac;background:#f0fdf4;color:#14532d}
 .ptx-status-warn{border-color:#fcd34d;background:#fffbeb;color:#78350f}
