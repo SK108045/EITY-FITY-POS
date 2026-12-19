@@ -1,6 +1,6 @@
-/* Same-origin local POS proxy to the PawaTax Windows Local SDK (127.0.0.1:17500).
- * Keeps the PawaTax API key on disk outside the browser and strips browser Origin headers,
- * because PawaTaxLocal rejects browser Origin requests and requires Content-Length.
+/* Same-origin local POS proxy to the PawaTax Windows Local SDK (auto-detected from PawaTax runtime settings, default 127.0.0.1:17500).
+ * Keeps the PawaTax API key and required fiscal defaults (tax code A-E & item classification code) on disk outside the browser,
+ * strips browser Origin headers, and sends explicit Content-Length as required by PawaTaxLocal.exe.
  * KRA transmission (sync) is intentionally not exposed here — PawaTax Desktop handles it.
  */
 'use strict';
@@ -41,6 +41,15 @@ function configPath() {
   return path.join(defaultDataDir(), 'pawatax-local.json');
 }
 
+function runtimeSettingsPath() {
+  if (process.env.PAWATAX_RUNTIME_JSON) return path.resolve(process.env.PAWATAX_RUNTIME_JSON);
+  if (process.platform === 'win32') {
+    const programData = process.env.PROGRAMDATA || 'C:\\ProgramData';
+    return path.join(programData, 'PawaTax', 'local-runtime.json');
+  }
+  return '';
+}
+
 function normalizePort(value, fallback = DEFAULT_PORT) {
   if (value === undefined || value === null || value === '') return fallback;
   const parsed = Number(value);
@@ -50,21 +59,52 @@ function normalizePort(value, fallback = DEFAULT_PORT) {
   return parsed;
 }
 
-function normalizeTaxCode(value, fallback = 'B') {
-  if (value === undefined || value === null || value === '') return fallback;
-  const code = String(value).trim().toUpperCase();
-  if (!VALID_TAX_CODES.has(code)) {
-    throw Object.assign(new Error('Default tax code must be one of A, B, C, D, or E.'), { status: 422 });
+function detectPawaTaxPort(storedPort) {
+  if (process.env.PAWATAX_LOCAL_PORT) {
+    return normalizePort(process.env.PAWATAX_LOCAL_PORT, DEFAULT_PORT);
   }
-  return code;
+  const rtPath = runtimeSettingsPath();
+  if (rtPath) {
+    try {
+      const raw = fs.readFileSync(rtPath, 'utf8').replace(/^\uFEFF/, '');
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.port !== undefined) {
+        return normalizePort(parsed.port, DEFAULT_PORT);
+      }
+    } catch (_) {}
+  }
+  if (storedPort !== undefined && storedPort !== null && storedPort !== '') {
+    try {
+      return normalizePort(storedPort, DEFAULT_PORT);
+    } catch (_) {}
+  }
+  return DEFAULT_PORT;
 }
 
-function normalizeClassificationCode(value) {
-  if (value === undefined || value === null) return '';
-  const cleaned = String(value).trim();
-  if (!cleaned) return '';
+function normalizeTaxCode(value, { required = false } = {}) {
+  const raw = value === undefined || value === null ? '' : String(value).trim().toUpperCase();
+  if (!raw) {
+    if (required) {
+      throw Object.assign(new Error('Default KRA tax classification (A, B, C, D, or E) must be set.'), { status: 422 });
+    }
+    return '';
+  }
+  if (!VALID_TAX_CODES.has(raw)) {
+    throw Object.assign(new Error('Default tax code must be one of A, B, C, D, or E.'), { status: 422 });
+  }
+  return raw;
+}
+
+function normalizeClassificationCode(value, { required = false } = {}) {
+  const cleaned = value === undefined || value === null ? '' : String(value).trim();
+  if (!cleaned) {
+    if (required) {
+      throw Object.assign(new Error('Default KRA item classification code must be set.'), { status: 422 });
+    }
+    return '';
+  }
   if (!/^[A-Za-z0-9]{1,10}$/.test(cleaned)) {
-    throw Object.assign(new Error('Classification code must be 1 to 10 letters or digits.'), { status: 422 });
+    throw Object.assign(new Error('Item classification code must be 1 to 10 letters or digits.'), { status: 422 });
   }
   return cleaned;
 }
@@ -77,18 +117,13 @@ function readStoredConfig() {
     if (parsed && typeof parsed === 'object') stored = parsed;
   } catch (_) {}
 
-  let port = DEFAULT_PORT;
-  try {
-    port = normalizePort(process.env.PAWATAX_LOCAL_PORT ?? stored.port, DEFAULT_PORT);
-  } catch (_) {
-    port = DEFAULT_PORT;
-  }
+  const port = detectPawaTaxPort(stored.port);
 
-  let defaultTaxCode = 'B';
+  let defaultTaxCode = '';
   try {
-    defaultTaxCode = normalizeTaxCode(stored.default_tax_code, 'B');
+    defaultTaxCode = normalizeTaxCode(stored.default_tax_code);
   } catch (_) {
-    defaultTaxCode = 'B';
+    defaultTaxCode = '';
   }
 
   let defaultClassification = '';
@@ -115,9 +150,14 @@ function maskKey(key) {
   return key.slice(0, 4) + '••••••' + key.slice(-4);
 }
 
+function isSettingsComplete(cfg) {
+  return Boolean(cfg.api_key && cfg.default_tax_code && cfg.default_classification_code);
+}
+
 function publicConfig(cfg = readStoredConfig()) {
   return {
     configured: Boolean(cfg.api_key),
+    settings_complete: isSettingsComplete(cfg),
     api_key_masked: maskKey(cfg.api_key),
     port: cfg.port,
     default_tax_code: cfg.default_tax_code,
@@ -130,7 +170,6 @@ function writeStoredConfig(patch = {}) {
   const current = readStoredConfig();
   const next = {
     api_key: current.api_key,
-    port: current.port,
     default_tax_code: current.default_tax_code,
     default_classification_code: current.default_classification_code,
   };
@@ -145,14 +184,33 @@ function writeStoredConfig(patch = {}) {
     next.api_key = trimmed;
   }
 
-  if (patch.port !== undefined) {
-    next.port = normalizePort(patch.port, DEFAULT_PORT);
-  }
+  // Allow connecting the API key first so live classification lookup works before final save.
+  const connectOnly = patch.connect_only === true || patch.clear_api_key === true;
+
   if (patch.default_tax_code !== undefined) {
-    next.default_tax_code = normalizeTaxCode(patch.default_tax_code, 'B');
+    next.default_tax_code = normalizeTaxCode(patch.default_tax_code, { required: !connectOnly });
+  } else if (!connectOnly) {
+    next.default_tax_code = normalizeTaxCode(next.default_tax_code, { required: true });
   }
+
   if (patch.default_classification_code !== undefined) {
-    next.default_classification_code = normalizeClassificationCode(patch.default_classification_code);
+    next.default_classification_code = normalizeClassificationCode(
+      patch.default_classification_code,
+      { required: !connectOnly }
+    );
+  } else if (!connectOnly) {
+    next.default_classification_code = normalizeClassificationCode(
+      next.default_classification_code,
+      { required: true }
+    );
+  }
+
+  if (!connectOnly && !next.api_key) {
+    throw Object.assign(new Error('PawaTax Branch API key is required.'), { status: 422 });
+  }
+
+  if (patch.port !== undefined && patch.port !== null && patch.port !== '') {
+    next.port = normalizePort(patch.port, DEFAULT_PORT);
   }
 
   const target = configPath();
@@ -223,7 +281,7 @@ function callUpstream(cfg, route, options = {}) {
   return new Promise((resolve, reject) => {
     if (!cfg.api_key) {
       return reject(Object.assign(
-        new Error('PawaTax API key is not configured. Open Settings -> PawaTax Local SDK to add it.'),
+        new Error('PawaTax API key is not configured. Open Settings -> PawaTax Local SDK to connect.'),
         { status: 400, code: 'PAWATAX_NOT_CONFIGURED' }
       ));
     }
@@ -255,7 +313,7 @@ function callUpstream(cfg, route, options = {}) {
       (res) => {
         const chunks = [];
         let size = 0;
-        const maxBytes = binary ? 4 * 1024 * 1024 : 4 * 1024 * 1024;
+        const maxBytes = 4 * 1024 * 1024;
         res.on('data', (chunk) => {
           size += chunk.length;
           if (size > maxBytes) {
@@ -404,12 +462,13 @@ async function handle(req, res) {
       if (!cfg.api_key) {
         return sendJson(res, 200, {
           configured: false,
+          settings_complete: false,
           reachable: false,
           paired: false,
           port: cfg.port,
           default_tax_code: cfg.default_tax_code,
           default_classification_code: cfg.default_classification_code,
-          error: 'PawaTax API key not configured. Open Settings -> PawaTax Local SDK.',
+          error: 'Connect your PawaTax Desktop API key in Settings -> PawaTax Local SDK.',
         });
       }
       try {
@@ -424,6 +483,7 @@ async function handle(req, res) {
         }
         return sendJson(res, 200, {
           configured: true,
+          settings_complete: isSettingsComplete(cfg),
           reachable: true,
           paired: Boolean(statusData.paired),
           port: cfg.port,
@@ -435,6 +495,7 @@ async function handle(req, res) {
       } catch (err) {
         return sendJson(res, 200, {
           configured: true,
+          settings_complete: isSettingsComplete(cfg),
           reachable: false,
           paired: false,
           port: cfg.port,
@@ -477,13 +538,22 @@ async function handle(req, res) {
       const body = await readJsonBody(req);
       const idempotencyKey = req.headers['idempotency-key'] || undefined;
 
-      // Apply configured default classification code to any item missing one (when configured).
-      if (cfg.default_classification_code && Array.isArray(body.items)) {
+      if (!cfg.default_tax_code || !cfg.default_classification_code) {
+        return sendJson(res, 422, {
+          error: 'Set your Default Tax Code (A-E) and Default Item Classification Code in Settings -> PawaTax Local SDK before issuing KRA invoices.',
+          code: 'PAWATAX_SETTINGS_INCOMPLETE',
+        });
+      }
+
+      // Apply required defaults to any item missing tax_code or classification_code.
+      if (Array.isArray(body.items)) {
         body.items = body.items.map((item) => {
-          if (item && typeof item === 'object' && !item.classification_code) {
-            return { ...item, classification_code: cfg.default_classification_code };
-          }
-          return item;
+          if (!item || typeof item !== 'object') return item;
+          return {
+            ...item,
+            tax_code: item.tax_code || cfg.default_tax_code,
+            classification_code: item.classification_code || cfg.default_classification_code,
+          };
         });
       }
 
@@ -568,6 +638,8 @@ module.exports = {
   FALLBACK_TAX_CODES,
   VALID_TAX_CODES,
   configPath,
+  runtimeSettingsPath,
+  detectPawaTaxPort,
   readStoredConfig,
   publicConfig,
   writeStoredConfig,

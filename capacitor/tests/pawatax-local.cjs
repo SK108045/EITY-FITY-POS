@@ -193,6 +193,9 @@ test('dev-server /api/pawatax proxy signs invoices against PawaTax Local, fetche
   mockSdk.listen(sdkPort, '127.0.0.1');
   await once(mockSdk, 'listening');
 
+  const runtimeJson = path.join(dir, 'local-runtime.json');
+  await fs.writeFile(runtimeJson, JSON.stringify({ port: sdkPort }));
+
   const serverPath = path.resolve(__dirname, '../dev-server.js');
   const env = {
     ...process.env,
@@ -202,6 +205,7 @@ test('dev-server /api/pawatax proxy signs invoices against PawaTax Local, fetche
     POS_BUILD: 'test-build',
     POS_DATA_DIR: dir,
     POS_BACKUP_DIR: path.join(dir, 'backups'),
+    PAWATAX_RUNTIME_JSON: runtimeJson,
   };
   const posServer = spawn(process.execPath, [serverPath], { env, stdio: 'ignore' });
   const exited = once(posServer, 'exit');
@@ -219,31 +223,64 @@ test('dev-server /api/pawatax proxy signs invoices against PawaTax Local, fetche
     const evil = await fetch(base + '/api/pawatax/config', { headers: { Origin: 'http://evil.example' } });
     assert.equal(evil.status, 403);
 
-    // Unconfigured status
+    // Unconfigured status auto-detects port from PawaTax local-runtime.json
     const uncfg = await (await fetch(base + '/api/pawatax/status')).json();
     assert.equal(uncfg.configured, false);
+    assert.equal(uncfg.settings_complete, false);
+    assert.equal(uncfg.port, sdkPort);
 
-    // Save config (API key, port, default tax code E, default classification code)
+    // Full save without required default_tax_code / default_classification_code must be rejected (422)
+    const missingRequired = await fetch(base + '/api/pawatax/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: base },
+      body: JSON.stringify({ api_key: apiKey }),
+    });
+    assert.equal(missingRequired.status, 422);
+
+    // Connect API key first (connect_only) so Lookup & Test Connection work immediately, while blocking invoices until defaults are set
+    const connectedOnly = await (await fetch(base + '/api/pawatax/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: base },
+      body: JSON.stringify({ api_key: apiKey, connect_only: true }),
+    })).json();
+    assert.equal(connectedOnly.configured, true);
+    assert.equal(connectedOnly.settings_complete, false);
+    assert.equal(connectedOnly.port, sdkPort);
+
+    const blockedInv = await fetch(base + '/api/pawatax/invoices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: base },
+      body: JSON.stringify({
+        external_id: 'R000',
+        currency: 'KES',
+        customer: { pin: 'NA', name: 'Walk-In Customer', phone: '', email: '', address: '' },
+        items: [{ item_code: 'SKU-1', name: 'Paint', quantity: 1, unit_price: 100, tax_code: 'B' }],
+        payment_method: 'cash',
+      }),
+    });
+    assert.equal(blockedInv.status, 422);
+
+    // Save required default tax code (E) + default item classification code (no port passed — auto-detected!)
     const saved = await (await fetch(base + '/api/pawatax/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: base },
       body: JSON.stringify({
-        api_key: apiKey,
-        port: sdkPort,
         default_tax_code: 'E',
         default_classification_code: '50202306',
       }),
     })).json();
     assert.equal(saved.configured, true);
+    assert.equal(saved.settings_complete, true);
     assert.equal(saved.port, sdkPort);
     assert.equal(saved.default_tax_code, 'E');
     assert.equal(saved.default_classification_code, '50202306');
     assert.ok(!JSON.stringify(saved).includes(apiKey), 'Raw API key must never be returned to browser');
 
-    // Status check succeeds and returns branch info
+    // Status check succeeds and returns branch info + settings_complete: true
     const st = await (await fetch(base + '/api/pawatax/status')).json();
     assert.equal(st.reachable, true);
     assert.equal(st.paired, true);
+    assert.equal(st.settings_complete, true);
     assert.equal(st.branch.sdc_id, 'KRACU0100999999');
 
     // Tax codes reference returns all 5 codes A-E

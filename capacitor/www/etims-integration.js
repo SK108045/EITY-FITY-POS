@@ -147,13 +147,16 @@
       return '<span class="ptx-pill ptx-pill-muted">Checking SDK…</span>';
     }
     if (!status.configured) {
-      return '<span class="ptx-pill ptx-pill-warn" title="Open Settings to add your PawaTax API key">Setup API Key</span>';
+      return '<span class="ptx-pill ptx-pill-warn" title="Open Settings to connect PawaTax Desktop">Connect SDK</span>';
     }
     if (!status.reachable) {
       return `<span class="ptx-pill ptx-pill-err" title="${core.escape(status.error || 'PawaTaxLocal.exe is not running')}">SDK Offline</span>`;
     }
     if (!status.paired) {
       return '<span class="ptx-pill ptx-pill-warn" title="Activate PawaTaxLocal.exe first">Not Activated</span>';
+    }
+    if (!status.settings_complete) {
+      return '<span class="ptx-pill ptx-pill-warn" title="Set Default Tax Code and Item Classification Code in Settings">Set Tax & Class</span>';
     }
     const env = status.branch?.environment === 'sandbox' ? 'Sandbox' : 'Live';
     return `<span class="ptx-pill ptx-pill-ok" title="PawaTax Local connected on port ${core.escape(status.port)}">SDK Ready · ${env}</span>`;
@@ -187,10 +190,12 @@
             <input type="text" id="saleKraBuyerPin" class="field ptx-compact-field" maxlength="11" autocapitalize="characters" placeholder="Buyer KRA PIN * (e.g. A012345678Z)" value="${e(draft.pin)}">
           </div>
           ${status && !status.configured
-            ? '<p class="ptx-sale-hint">Add your PawaTax API key in <a href="/settings" data-ptx-settings-link>Settings</a> to issue KRA invoices.</p>'
-            : status && !status.reachable
-              ? `<p class="ptx-sale-hint ptx-sale-hint-err">${e(status.error || 'Start PawaTaxLocal.exe to sign KRA invoices.')}</p>`
-              : ''}
+            ? '<p class="ptx-sale-hint">Connect your PawaTax Desktop API key in <a href="/settings" data-ptx-settings-link>Settings</a> to issue KRA invoices.</p>'
+            : status && status.reachable && status.paired && !status.settings_complete
+              ? '<p class="ptx-sale-hint">Set your required Default Tax Code and Default Item Classification in <a href="/settings" data-ptx-settings-link>Settings</a>.</p>'
+              : status && !status.reachable
+                ? `<p class="ptx-sale-hint ptx-sale-hint-err">${e(status.error || 'Start PawaTaxLocal.exe to sign KRA invoices.')}</p>`
+                : ''}
         </div>
       </div>
     `;
@@ -224,15 +229,15 @@
           <label>Buyer name *<input id="etimsName" class="field" type="text" maxlength="100" autocomplete="name" placeholder="Customer or business name" value="${e(state.name)}"></label>
           <label>Buyer KRA PIN *<input id="etimsPin" class="field" maxlength="11" autocapitalize="characters" placeholder="e.g. A012345678Z" value="${e(state.pin)}"></label>
           <details style="margin-top:8px;">
-            <summary style="cursor:pointer;font-size:12px;">Optional buyer & classification details</summary>
+            <summary style="cursor:pointer;font-size:12px;">Optional buyer details</summary>
             <label>Phone<input id="etimsPhone" class="field" type="tel" maxlength="40" autocomplete="tel" value="${e(state.phone)}"></label>
             <label>Email<input id="etimsEmail" class="field" type="email" maxlength="120" autocomplete="email" value="${e(state.email)}"></label>
             <label>Address<input id="etimsAddress" class="field" maxlength="240" value="${e(state.address)}"></label>
           </details>
         </div>
         <details style="margin-top:8px;">
-          <summary style="cursor:pointer;font-size:12px;">KRA Item Classification override (optional)</summary>
-          <label>Classification code (leave blank to use PawaTax Local branch default)
+          <summary style="cursor:pointer;font-size:12px;">Item Classification override (uses Settings default if blank)</summary>
+          <label>Classification code
             <input id="etimsClassCode" class="field" maxlength="10" placeholder="e.g. 50202306" value="${e(state.classificationCode)}">
           </label>
         </details>
@@ -246,13 +251,16 @@
     const validTaxCode = core.normalizeTaxCode(taxCode || order?.tax_code || 'D', 'D');
     const st = await getStatus(true);
     if (!st.configured) {
-      throw Error('PawaTax API key is not set. Configure it in Settings -> PawaTax Local SDK.');
+      throw Error('PawaTax Desktop API key is not connected. Open Settings -> PawaTax Local SDK.');
     }
     if (!st.reachable) {
       throw Error(st.error || `PawaTax Local service is not running on 127.0.0.1:${st.port || 17500}.`);
     }
     if (!st.paired) {
-      throw Error('PawaTax Local is not activated yet. Activate it in PawaTax Local before issuing KRA invoices.');
+      throw Error('PawaTax Local is not activated yet. Activate it in PawaTax Desktop before issuing KRA invoices.');
+    }
+    if (!st.settings_complete) {
+      throw Error('Set your Default Tax Code (A-E) and Default Item Classification Code in Settings -> PawaTax Local SDK first.');
     }
     return {
       buyer: validBuyer,
@@ -654,7 +662,7 @@
           <span style="font-size:22px;">🧾</span>
           <div>
             <h3 style="margin:0;font-size:18px;color:var(--ink);font-weight:700;">PawaTax Local SDK (KRA eTIMS)</h3>
-            <span style="font-size:13px;color:var(--muted);">Connect this POS to PawaTaxLocal.exe running in the background for offline KRA invoice signing.</span>
+            <span style="font-size:13px;color:var(--muted);">Connect to your already-configured PawaTax Desktop app (port auto-detected) and set your required default tax & item classification.</span>
           </div>
         </div>
         <span id="ptxSettingsBadge">${statusBadgeHtml(cachedStatus)}</span>
@@ -662,29 +670,25 @@
       <form id="ptxSettingsForm">
         <div class="form-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;">
           <div class="form-group">
-            <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--muted);">PawaTax Branch API Key</label>
-            <input class="field" id="ptxApiKey" type="password" autocomplete="off" placeholder="Paste branch API key (leave blank to keep saved)" style="width:100%;">
+            <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--muted);">PawaTax Desktop API Key *</label>
+            <input class="field" id="ptxApiKey" type="password" autocomplete="off" placeholder="Paste branch API key from PawaTax Desktop" style="width:100%;">
             <small id="ptxApiKeyHint" style="display:block;margin-top:4px;font-size:12px;color:var(--muted);">Loading…</small>
           </div>
           <div class="form-group">
-            <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--muted);">Local Service Port</label>
-            <input class="field" id="ptxPort" type="number" min="1" max="65535" value="17500" style="width:100%;">
-            <small style="display:block;margin-top:4px;font-size:12px;color:var(--muted);">Default is 17500 (127.0.0.1:17500).</small>
-          </div>
-          <div class="form-group">
-            <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--muted);">Default KRA Tax Classification</label>
-            <select class="field" id="ptxDefaultTaxCode" style="width:100%;">
-              ${core.taxOptionsMarkup('B', cachedTaxCodes)}
+            <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--muted);">Default KRA Tax Code (A–E) *</label>
+            <select class="field" id="ptxDefaultTaxCode" required style="width:100%;">
+              <option value="">Select default tax code…</option>
+              ${core.taxOptionsMarkup('', cachedTaxCodes)}
             </select>
-            <small style="display:block;margin-top:4px;font-size:12px;color:var(--muted);">All 5 KRA tax codes (A, B, C, D, E) can be chosen per sale.</small>
+            <small style="display:block;margin-top:4px;font-size:12px;color:var(--muted);">Required. All 5 tax codes (A, B, C, D, E) can still be switched per sale.</small>
           </div>
           <div class="form-group">
-            <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--muted);">Default Item Classification Code (optional)</label>
+            <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--muted);">Default KRA Item Classification Code *</label>
             <div style="display:flex;gap:6px;">
-              <input class="field" id="ptxDefaultClassCode" maxlength="10" placeholder="Leave blank to use PawaTax Local default" style="flex:1;">
+              <input class="field" id="ptxDefaultClassCode" maxlength="10" required placeholder="e.g. 50202306" style="flex:1;">
               <button type="button" class="secondary" id="ptxSearchClassBtn" style="white-space:nowrap;">Lookup</button>
             </div>
-            <small style="display:block;margin-top:4px;font-size:12px;color:var(--muted);">Optional fallback if your branch has no default classification in PawaTax Local.</small>
+            <small style="display:block;margin-top:4px;font-size:12px;color:var(--muted);">Required. Click Lookup to search KRA classifications directly from PawaTax Desktop.</small>
           </div>
         </div>
         <div id="ptxClassLookupBox" hidden style="margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);">
@@ -697,11 +701,11 @@
         </div>
         <div id="ptxConnectionDetails" style="margin-top:14px;font-size:13px;color:var(--muted);"></div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);">
+          <button type="button" class="secondary" id="ptxTestBtn" style="padding:10px 16px;font-weight:600;">Test Connection</button>
           <button type="submit" class="primary" id="ptxSaveBtn" style="padding:10px 20px;font-weight:700;">Save PawaTax Settings</button>
-          <button type="button" class="secondary" id="ptxTestBtn" style="padding:10px 16px;">Test Connection</button>
-          <button type="button" class="ghost" id="ptxClearKeyBtn" style="padding:10px 14px;color:var(--danger,#dc2626);">Clear Key</button>
+          <button type="button" class="ghost" id="ptxClearKeyBtn" style="padding:10px 14px;color:var(--danger,#dc2626);">Disconnect</button>
         </div>
-        <p style="margin:12px 0 0;font-size:12px;color:var(--muted);">Note: This POS signs invoices locally through PawaTax Local. Uploading invoices to KRA is handled directly inside the PawaTax Desktop app.</p>
+        <p style="margin:12px 0 0;font-size:12px;color:var(--muted);">Port is auto-detected from PawaTax Local (default 17500). Uploading signed invoices to KRA is handled directly inside the PawaTax Desktop app.</p>
       </form>`;
     container.append(card);
 
@@ -709,7 +713,6 @@
     const details = card.querySelector('#ptxConnectionDetails');
     const apiKeyInput = card.querySelector('#ptxApiKey');
     const apiKeyHint = card.querySelector('#ptxApiKeyHint');
-    const portInput = card.querySelector('#ptxPort');
     const taxSelect = card.querySelector('#ptxDefaultTaxCode');
     const classInput = card.querySelector('#ptxDefaultClassCode');
 
@@ -718,32 +721,53 @@
       if (!st) return;
       if (st.reachable && st.paired) {
         const b = st.branch || {};
-        details.innerHTML = `<div class="ptx-status-panel ptx-status-ok">
-          <strong>Connected to PawaTax Local</strong> (127.0.0.1:${e(st.port)})<br>
+        const missingNote = st.settings_complete
+          ? ''
+          : '<br><span style="color:#92400e;font-weight:600;">Action required: set Default KRA Tax Code and Default Item Classification Code above, then click Save.</span>';
+        details.innerHTML = `<div class="ptx-status-panel ${st.settings_complete ? 'ptx-status-ok' : 'ptx-status-warn'}">
+          <strong>Connected to PawaTax Desktop</strong> (auto-detected port ${e(st.port)})<br>
           ${b.tin ? `TIN: <strong>${e(b.tin)}</strong>` : ''}
           ${b.branch_id ? ` · Branch: <strong>${e(b.branch_id)}</strong>` : ''}
           ${b.sdc_id ? ` · SDC: <strong>${e(b.sdc_id)}</strong>` : ''}
           ${b.environment ? ` · Mode: <strong>${e(b.environment.toUpperCase())}</strong>` : ''}
           ${st.status?.release_version ? ` · v${e(st.status.release_version)}` : ''}
+          ${missingNote}
         </div>`;
       } else if (st.reachable && !st.paired) {
-        details.innerHTML = `<div class="ptx-status-panel ptx-status-warn">PawaTax Local is running on port ${e(st.port)}, but this installation is not activated yet. Activate it in PawaTax Local first.</div>`;
+        details.innerHTML = `<div class="ptx-status-panel ptx-status-warn">PawaTax Desktop is running on port ${e(st.port)}, but it is not activated yet. Activate it in PawaTax Desktop first.</div>`;
       } else if (!st.configured) {
-        details.innerHTML = `<div class="ptx-status-panel">Paste your branch PawaTax API key and click <strong>Save PawaTax Settings</strong>.</div>`;
+        details.innerHTML = `<div class="ptx-status-panel">Paste your PawaTax API key and click <strong>Test Connection</strong> to connect to PawaTax Desktop.</div>`;
       } else {
-        details.innerHTML = `<div class="ptx-status-panel ptx-status-err">${e(st.error || 'Could not reach PawaTax Local.')}</div>`;
+        details.innerHTML = `<div class="ptx-status-panel ptx-status-err">${e(st.error || 'Could not reach PawaTax Desktop.')}</div>`;
       }
+    };
+
+    const connectTypedKeyIfPresent = async () => {
+      const typed = apiKeyInput.value.trim();
+      if (!typed) return;
+      const saved = await saveConfig({ api_key: typed, connect_only: true });
+      apiKeyInput.value = '';
+      apiKeyHint.textContent = saved.configured
+        ? `Connected key: ${saved.api_key_masked} (auto-port ${saved.port})`
+        : 'No API key connected yet.';
     };
 
     const load = async () => {
       try {
         const [cfg, codes] = await Promise.all([getConfig(), getTaxCodes(true)]);
-        portInput.value = cfg.port || 17500;
-        taxSelect.innerHTML = core.taxOptionsMarkup(cfg.default_tax_code || 'B', codes);
+        const currentTax = cfg.default_tax_code || '';
+        taxSelect.innerHTML =
+          `<option value="" ${!currentTax ? 'selected' : ''}>Select default tax code…</option>` +
+          (currentTax
+            ? core.taxOptionsMarkup(currentTax, codes)
+            : codes.map((c) => {
+                const suffix = Number(c.rate) > 0 ? `${c.rate}% included` : '0%';
+                return `<option value="${e(c.code)}">${e(`${c.code} — ${c.name} (${suffix})`)}</option>`;
+              }).join(''));
         classInput.value = cfg.default_classification_code || '';
         apiKeyHint.textContent = cfg.configured
-          ? `Saved key: ${cfg.api_key_masked}${cfg.env_override ? ' (environment override active)' : ''}`
-          : 'No API key saved yet.';
+          ? `Connected key: ${cfg.api_key_masked} (auto-port ${cfg.port})${cfg.env_override ? ' · env override' : ''}`
+          : `Not connected yet (auto-port ${cfg.port}).`;
         const st = await getStatus(true);
         renderStatusDetails(st);
       } catch (err) {
@@ -757,8 +781,13 @@
       btn.disabled = true;
       btn.textContent = 'Saving…';
       try {
+        if (!taxSelect.value) {
+          throw Error('Please select a Default KRA Tax Code (A–E).');
+        }
+        if (!classInput.value.trim()) {
+          throw Error('Please enter or Lookup a Default KRA Item Classification Code.');
+        }
         const patch = {
-          port: Number(portInput.value || 17500),
           default_tax_code: taxSelect.value,
           default_classification_code: classInput.value.trim(),
         };
@@ -766,8 +795,8 @@
         const saved = await saveConfig(patch);
         apiKeyInput.value = '';
         apiKeyHint.textContent = saved.configured
-          ? `Saved key: ${saved.api_key_masked}`
-          : 'No API key saved yet.';
+          ? `Connected key: ${saved.api_key_masked} (auto-port ${saved.port})`
+          : 'Not connected yet.';
         const st = await getStatus(true);
         renderStatusDetails(st);
         if (typeof window.toast === 'function') window.toast('PawaTax Local settings saved.', 'success');
@@ -782,10 +811,13 @@
     card.querySelector('#ptxTestBtn').onclick = async () => {
       const btn = card.querySelector('#ptxTestBtn');
       btn.disabled = true;
-      btn.textContent = 'Checking…';
+      btn.textContent = 'Testing…';
       try {
+        await connectTypedKeyIfPresent();
         const st = await getStatus(true);
         renderStatusDetails(st);
+      } catch (err) {
+        details.innerHTML = `<div class="ptx-status-panel ptx-status-err">${e(err.message)}</div>`;
       } finally {
         btn.disabled = false;
         btn.textContent = 'Test Connection';
@@ -793,7 +825,7 @@
     };
 
     card.querySelector('#ptxClearKeyBtn').onclick = async () => {
-      if (!window.confirm('Remove the saved PawaTax API key from this POS?')) return;
+      if (!window.confirm('Disconnect PawaTax Desktop API key from this POS?')) return;
       await saveConfig({ clear_api_key: true });
       apiKeyInput.value = '';
       await load();
@@ -803,14 +835,18 @@
     const lookupBox = card.querySelector('#ptxClassLookupBox');
     const classQuery = card.querySelector('#ptxClassQuery');
     const classResults = card.querySelector('#ptxClassResults');
-    card.querySelector('#ptxSearchClassBtn').onclick = () => {
+    card.querySelector('#ptxSearchClassBtn').onclick = async () => {
       lookupBox.hidden = !lookupBox.hidden;
-      if (!lookupBox.hidden) classQuery.focus();
+      if (!lookupBox.hidden) {
+        try { await connectTypedKeyIfPresent(); } catch (_) {}
+        classQuery.focus();
+      }
     };
     card.querySelector('#ptxClassSearchClose').onclick = () => { lookupBox.hidden = true; };
     const runClassSearch = async () => {
-      classResults.textContent = 'Searching PawaTax Local classifications…';
+      classResults.textContent = 'Searching PawaTax Desktop classifications…';
       try {
+        await connectTypedKeyIfPresent();
         const res = await searchClassifications(classQuery.value.trim(), 40);
         const rows = res?.data || res?.items || res?.results || [];
         if (!rows.length) {
