@@ -31,13 +31,25 @@ jobs:
           node --check capacitor/sqlite-store.js
           for file in capacitor/www/*.js; do node --check "$file"; done
           git diff --check
-      - name: Verify the pinned portable Node runtime helper
+      - name: Verify first-launch portable Node download without system Node
         run: |
+          set -euo pipefail
           data_dir="$(mktemp -d)"
-          node_bin="$(bash ./tools/ensure-node.sh "$data_dir")"
-          "$node_bin" --version
+          tool_path="$(mktemp -d)"
+          cleanup() {
+            rm -rf "$data_dir" "$tool_path"
+          }
+          trap cleanup EXIT
+          for tool in bash sed uname curl tar xz sha256sum grep rm mkdir mv; do
+            ln -s "$(command -v "$tool")" "$tool_path/$tool"
+          done
+          node_bin="$(PATH="$tool_path" "$tool_path/bash" ./tools/ensure-node.sh "$data_dir")"
+          test "$("$node_bin" --version)" = "v24.24.0"
           "$node_bin" -e 'require("node:sqlite")'
-          rm -rf "$data_dir"
+          # The second call must reuse the cached runtime rather than download again.
+          cached_node="$(PATH="$tool_path" "$tool_path/bash" ./tools/ensure-node.sh "$data_dir")"
+          test "$cached_node" = "$node_bin"
+
       - name: Run SQLite persistence tests
         run: node --test capacitor/tests/sqlite-store.cjs
       - name: Run full POS regression suite (diagnostic)
