@@ -177,8 +177,8 @@ function showReceiptModal(order, isKot = false, autoPrintEtims = false) {
   document.getElementById('receiptPrintBtn').addEventListener('click', async () => {
     try {
       await overlay.etimsReady;
-      if (!isKot && !isQuote && overlay.dataset.etimsRequested === 'true' && overlay.dataset.etimsConfirmed !== 'true') {
-        toast('The payment is saved. Wait for eTIMS local issuance before printing the final fiscal receipt.', 'info');
+      if (!isKot && !isQuote && overlay.dataset.etimsRequested === 'true' && overlay.dataset.etimsConfirmed !== 'true' && overlay.dataset.etimsFailed !== 'true') {
+        toast('The payment is saved. Wait for PawaTax Local to finish signing the KRA receipt.', 'info');
         return;
       }
       await Promise.all([...overlay.querySelectorAll('.receipt-kra-qr')].map(img => img.decode()));
@@ -238,6 +238,7 @@ const state = {
   activeCategory: null,
   order: null,
   searchQuery: '',
+  kraDrafts: {},
 };
 
 function hasCap(capName) {
@@ -803,10 +804,26 @@ const LocalPOS = {
       if (body.generate_etims && body.etims_shop_id !== (window.OraforgeShops?.activeShopId() || btype)) throw new Error('The active shop changed. Reopen checkout in the original shop.');
       const configuredSettings = await this.getShop('settings', {}, btype);
       const configuredRate = Number(configuredSettings.tax_rate);
+      const validCodes = { A: 0, B: 16, C: 0, D: 0, E: 8 };
+      const explicitCode = body.tax_code !== undefined && body.tax_code !== null && String(body.tax_code).trim() !== '';
       const explicitTax = body.tax_rate !== undefined;
-      if(explicitTax && ![0,16].includes(Number(body.tax_rate)))throw Error('Choose Non-VAT (0%) or VAT (16%).');
-      const taxRate = explicitTax ? Number(body.tax_rate) : configuredSettings.tax_rate_confirmed===true &&
-        Number.isFinite(configuredRate) && configuredRate>0 && configuredRate<=100 ? configuredRate : 0;
+      let taxCode = 'D';
+      let taxRate = 0;
+      if (explicitCode) {
+        const upperCode = String(body.tax_code).trim().toUpperCase();
+        if (!(upperCode in validCodes)) throw Error('Choose a valid KRA tax classification (A, B, C, D, or E).');
+        taxCode = upperCode;
+        taxRate = validCodes[upperCode];
+      } else if (explicitTax) {
+        const r = Number(body.tax_rate);
+        if (![0, 8, 16].includes(r)) throw Error('Choose a valid VAT / KRA tax rate (0%, 8%, or 16%).');
+        taxRate = r;
+        taxCode = r === 16 ? 'B' : r === 8 ? 'E' : 'D';
+      } else {
+        taxRate = configuredSettings.tax_rate_confirmed === true &&
+          Number.isFinite(configuredRate) && configuredRate > 0 && configuredRate <= 100 ? configuredRate : 0;
+        taxCode = taxRate === 16 ? 'B' : taxRate === 8 ? 'E' : 'D';
+      }
       let verifiedMpesa = null;
       if (body.payment_method === 'mpesa') {
         // Never allow cashier taps or an STK acceptance to mark M-Pesa paid.
@@ -823,10 +840,8 @@ const LocalPOS = {
         }
       }
       if (body.generate_etims) {
-        const buyer=window.OraforgeEtimsCore.customer(body.etims_customer || {});
-        if(!buyer.pin || !buyer.name) throw Error('Buyer KRA PIN and name are required.');
-        window.OraforgeEtims.enrich(order,products);
-        order.etims_registration_details=body.etims_registration_details || {};
+        const buyer = window.OraforgeEtimsCore.customer(body.etims_customer || {});
+        if (!buyer.pin || !buyer.name) throw Error('Buyer KRA PIN and name are required.');
       }
       if (order.status !== 'paid') {
         for (const oi of order.items || []) {
@@ -836,8 +851,9 @@ const LocalPOS = {
       }
       // Item prices are tax-inclusive. Tax only exists if the owner explicitly
       // selected a non-zero rate; it never increases the charged total.
+      order.tax_code = taxCode;
       order.tax_rate = taxRate;
-      order.tax_treatment = taxRate>0?'vat':'non_vat';
+      order.tax_treatment = taxRate > 0 ? 'vat' : 'non_vat';
       order.tax_inclusive = true;
       order.tax_cents = taxRate > 0
         ? Math.round(Number(order.total_cents || 0) * taxRate / (100 + taxRate))
@@ -852,15 +868,13 @@ const LocalPOS = {
       if (body.generate_etims) {
         order.etims_requested = true;
         order.etims_customer = window.OraforgeEtimsCore.customer(body.etims_customer || {});
-        // These optional details belong to the buyer, not necessarily the
-        // M-Pesa payer. Preserve independently from the STK payment phone.
         if (order.etims_customer.name) order.customer_name = order.etims_customer.name;
         if (order.etims_customer.phone) order.customer_phone = order.etims_customer.phone;
         if (order.etims_customer.pin) order.customer_kra_pin = order.etims_customer.pin;
         if (order.etims_customer.email) order.customer_email = order.etims_customer.email;
-        if (order.etims_customer.billing_address) order.customer_billing_address = order.etims_customer.billing_address;
-        if (order.etims_customer.remarks) order.customer_remarks = order.etims_customer.remarks;
+        if (order.etims_customer.address) order.customer_billing_address = order.etims_customer.address;
         order.etims_shop_id = body.etims_shop_id;
+        order.etims_classification_code = String(body.etims_classification_code || '').trim();
         order.etims_seller_pin = configuredSettings.kra_pin || '';
       }
       const phone = order.customer_phone;
@@ -2003,6 +2017,10 @@ function renderTicket() {
     });
   });
 
+  const kraDraft = !isQuote && window.OraforgeEtims
+    ? (state.kraDrafts[state.order.id] || (state.kraDrafts[state.order.id] = window.OraforgeEtims.defaultDraft(state.order, state.settings)))
+    : null;
+
   foot.innerHTML = `
     ${isQuote ? `<div class="quote-banner" style="background:#eff6ff; border:1px dashed #3b82f6; border-radius:8px; padding:8px; text-align:center; font-size:12px; font-weight:800; color:#1d4ed8; margin-bottom:10px;">📋 ESTIMATE / QUOTATION</div>` : ''}
     <div class="totals">
@@ -2016,6 +2034,7 @@ function renderTicket() {
       <button class="secondary" id="discountBtn">Apply / edit discount</button>
       <div class="grand"><span>Total</span><span>${money(state.order.total_cents)}</span></div>
     </div>
+    ${kraDraft ? window.OraforgeEtims.saleBoxMarkup(kraDraft) : ''}
     <div class="actions" style="display:flex; flex-direction:column; gap:8px;">
       <div style="display:flex; gap:8px;">
         ${isQuote ? `
@@ -2031,6 +2050,55 @@ function renderTicket() {
       </div>
     </div>
   `;
+
+  if (kraDraft && window.OraforgeEtims) {
+    const saleToggle = qs('#saleGenerateKra', foot);
+    const saleFields = qs('#ptxSaleFields', foot);
+    const saleTaxSelect = qs('#saleKraTaxCode', foot);
+    const regFields = qs('#ptxSaleRegFields', foot);
+    const buyerName = qs('#saleKraBuyerName', foot);
+    const buyerPin = qs('#saleKraBuyerPin', foot);
+    const statusSlot = qs('#ptxSaleStatus', foot);
+
+    const syncSaleKraUI = () => {
+      if (saleFields) saleFields.hidden = !kraDraft.enabled;
+      if (regFields) regFields.hidden = kraDraft.customerType !== 'registered';
+    };
+
+    saleToggle?.addEventListener('change', () => {
+      kraDraft.enabled = saleToggle.checked;
+      syncSaleKraUI();
+    });
+    saleTaxSelect?.addEventListener('change', () => {
+      kraDraft.taxCode = saleTaxSelect.value;
+    });
+    qsa('input[name="saleKraBuyerType"]', foot).forEach(radio => {
+      radio.addEventListener('change', () => {
+        if (radio.checked) {
+          kraDraft.customerType = radio.value;
+          syncSaleKraUI();
+        }
+      });
+    });
+    buyerName?.addEventListener('input', () => { kraDraft.name = buyerName.value; });
+    buyerPin?.addEventListener('input', () => { kraDraft.pin = buyerPin.value.toUpperCase(); });
+    qs('[data-ptx-settings-link]', foot)?.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      if (typeof navigate === 'function') navigate('/settings');
+      else location.href = '/settings';
+    });
+
+    window.OraforgeEtims.getStatus(false).then((st) => {
+      if (statusSlot && statusSlot.isConnected) {
+        statusSlot.innerHTML = window.OraforgeEtims.statusBadgeHtml(st);
+      }
+      if (st?.default_tax_code && !state.order?.tax_code && !kraDraft._taxTouched && saleTaxSelect && saleTaxSelect.isConnected) {
+        kraDraft.taxCode = st.default_tax_code;
+        saleTaxSelect.value = st.default_tax_code;
+      }
+    }).catch(() => {});
+    saleTaxSelect?.addEventListener('change', () => { kraDraft._taxTouched = true; });
+  }
 
   qs('#discountBtn')?.addEventListener('click', showDiscountEditor);
   if (isQuote) {
@@ -2050,11 +2118,12 @@ function renderTicket() {
       showReceiptModal(state.order);
     });
   } else {
-    qs('#checkoutBtn')?.addEventListener('click', () => showCheckoutModal(state.order));
+    qs('#checkoutBtn')?.addEventListener('click', () => showCheckoutModal(state.order, kraDraft));
   }
 
   qs('#newTicket')?.addEventListener('click', () => { state.order = null; renderTicket(); });
   qs('#voidTicket')?.addEventListener('click', async () => {
+    if (state.order?.id) delete state.kraDrafts[state.order.id];
     await setStatus('cancelled');
     state.order = null;
     renderTicket();
@@ -2128,19 +2197,46 @@ async function triggerSwiftaMpesaCharge(params) {
   }
 }
 
-async function showCheckoutModal(order) {
+async function showCheckoutModal(order, saleKraDraft = null) {
 
   const overlay = document.createElement('div');
   overlay.className = 'qty-popup-overlay';
   overlay.addEventListener('click', e => { if (e.target === overlay && !checkoutBusy) { stopPaymentPoll(); overlay.remove(); } });
 
+  const TAX_META = {
+    A: { code: 'A', name: 'Exempt', rate: 0, label: 'A — Exempt (0%)' },
+    B: { code: 'B', name: '16% VAT', rate: 16, label: 'B — 16% VAT (included)' },
+    C: { code: 'C', name: 'Zero-rated', rate: 0, label: 'C — Zero-rated (0%)' },
+    D: { code: 'D', name: 'Non-VAT', rate: 0, label: 'D — Non-VAT (0%)' },
+    E: { code: 'E', name: '8% VAT', rate: 8, label: 'E — 8% VAT (included)' },
+  };
+  const defaultCodeFromSettings = state.settings.tax_rate_confirmed === true && Number(state.settings.tax_rate) === 16
+    ? 'B'
+    : state.settings.tax_rate_confirmed === true && Number(state.settings.tax_rate) === 8
+      ? 'E'
+      : 'D';
+
+  const initialDraft = saleKraDraft || (window.OraforgeEtims?.defaultDraft
+    ? window.OraforgeEtims.defaultDraft(order, state.settings)
+    : { enabled: false, customerType: 'walkin', taxCode: defaultCodeFromSettings, classificationCode: '', name: '', pin: '', phone: '', email: '', address: '' });
+
   let selectedMethod = 'mpesa';
   let checkoutBusy = false;
-  let selectedTaxRate = state.settings.tax_rate_confirmed === true && Number(state.settings.tax_rate) === 16 ? 16 : 0;
-  let savedPhone = order.customer_phone || '';
+  let selectedTaxCode = TAX_META[String(initialDraft.taxCode || '').toUpperCase()]
+    ? String(initialDraft.taxCode).toUpperCase()
+    : defaultCodeFromSettings;
+  let selectedTaxRate = TAX_META[selectedTaxCode].rate;
+  let savedPhone = order.customer_phone || initialDraft.phone || '';
   const checkoutShop = window.OraforgeEtims?.scope();
-  let etimsRegistrationDetails = {};
-  let generateEtims = false, etimsCustomer = {name:order.etims_customer?.name || order.customer_name || '', phone:order.etims_customer?.phone || order.customer_phone || '',pin:order.customer_kra_pin || '', email:order.customer_email || '',billing_address:order.customer_billing_address || ''};
+  let generateEtims = Boolean(initialDraft.enabled);
+  let etimsClassCode = String(initialDraft.classificationCode || '');
+  let etimsCustomer = {
+    name: initialDraft.name || order.etims_customer?.name || order.customer_name || '',
+    phone: initialDraft.phone || order.etims_customer?.phone || order.customer_phone || '',
+    pin: initialDraft.pin || order.customer_kra_pin || '',
+    email: initialDraft.email || order.customer_email || '',
+    address: initialDraft.address || order.customer_billing_address || '',
+  };
   let paymentPollTimer = null;
   let paymentPollGeneration = 0;
   function stopPaymentPoll() {
@@ -2149,9 +2245,18 @@ async function showCheckoutModal(order) {
     paymentPollTimer = null;
   }
 
+  function taxOptionsHtml() {
+    if (window.OraforgeEtimsCore?.taxOptionsMarkup) {
+      return window.OraforgeEtimsCore.taxOptionsMarkup(selectedTaxCode);
+    }
+    return Object.values(TAX_META)
+      .map(t => `<option value="${t.code}" ${selectedTaxCode === t.code ? 'selected' : ''}>${t.label}</option>`)
+      .join('');
+  }
+
   function renderFormView() {
     overlay.innerHTML = `
-      <div class="qty-popup" style="max-width: 420px; text-align: left;">
+      <div class="qty-popup" style="max-width: 440px; text-align: left;">
         <h3 style="margin-top:0">Checkout - ${order.ticket_no}</h3>
         <p style="font-size: 18px; font-weight: bold; margin-bottom: 20px;">Total: ${money(order.total_cents)}</p>
         
@@ -2176,14 +2281,23 @@ async function showCheckoutModal(order) {
         </div>
 
         <div class="checkout-tax">
-          <label for="checkoutTaxRate">Tax treatment</label>
+          <label for="checkoutTaxRate">KRA Tax Classification</label>
           <select id="checkoutTaxRate" class="field">
-            <option value="0" ${selectedTaxRate === 0 ? 'selected' : ''}>Non-VAT (0%)</option>
-            <option value="16" ${selectedTaxRate === 16 ? 'selected' : ''}>VAT (16%, included in price)</option>
+            ${taxOptionsHtml()}
           </select>
           <small id="checkoutTaxSummary"></small>
         </div>
-        ${window.OraforgeEtims?.checkoutMarkup() || ''}
+        ${window.OraforgeEtims?.checkoutMarkup({
+          ...initialDraft,
+          enabled: generateEtims,
+          taxCode: selectedTaxCode,
+          classificationCode: etimsClassCode,
+          name: etimsCustomer.name,
+          pin: etimsCustomer.pin,
+          phone: etimsCustomer.phone,
+          email: etimsCustomer.email,
+          address: etimsCustomer.address,
+        }) || ''}
         <p id="checkoutTaxNotice" class="checkout-tax-notice" role="status" hidden></p>
 
         <div id="checkoutMsg" role="status" aria-live="polite" aria-atomic="true" style="margin-top: 10px; font-weight: 600; font-size: 14px; text-align: center;"></div>
@@ -2207,15 +2321,16 @@ async function showCheckoutModal(order) {
 
     const taxSelect = overlay.querySelector('#checkoutTaxRate');
     function updateTaxInfo() {
-      const tax = selectedTaxRate ? Math.round(Number(order.total_cents)*selectedTaxRate/(100+selectedTaxRate)) : 0;
+      const info = TAX_META[selectedTaxCode] || TAX_META.D;
+      selectedTaxRate = info.rate;
+      const tax = selectedTaxRate ? Math.round(Number(order.total_cents) * selectedTaxRate / (100 + selectedTaxRate)) : 0;
       overlay.querySelector('#checkoutTaxSummary').textContent = selectedTaxRate
-        ? 'VAT included: '+money(tax)+' · Excl. VAT: '+money(order.total_cents-tax)+'. Total stays '+money(order.total_cents)+'.'
-        : 'No VAT charged. Total: '+money(order.total_cents)+'.';
-      const unsupported = generateEtims && ![0, 16].includes(selectedTaxRate);
+        ? `${info.name} included: ${money(tax)} · Excl. VAT: ${money(order.total_cents - tax)}. Total stays ${money(order.total_cents)}.`
+        : `${info.name} (0% VAT). Total: ${money(order.total_cents)}.`;
       const notice = overlay.querySelector('#checkoutTaxNotice');
-      notice.hidden = !unsupported;
-      notice.textContent = unsupported ? 'Only Non-VAT (0%) and VAT (16%) are supported for eTIMS.' : '';
-      confirmBtn.disabled = checkoutBusy || unsupported;
+      notice.hidden = true;
+      notice.textContent = '';
+      confirmBtn.disabled = checkoutBusy;
     }
     function setBusy(busy, message='Processing your sale…') {
       checkoutBusy = busy;
@@ -2232,7 +2347,12 @@ async function showCheckoutModal(order) {
       }
       updateTaxInfo();
     }
-    taxSelect.addEventListener('change',()=>{selectedTaxRate=Number(taxSelect.value);updateTaxInfo();});
+    taxSelect.addEventListener('change', () => {
+      const val = String(taxSelect.value || 'D').toUpperCase();
+      selectedTaxCode = TAX_META[val] ? val : 'D';
+      if (saleKraDraft) { saleKraDraft.taxCode = selectedTaxCode; saleKraDraft._taxTouched = true; }
+      updateTaxInfo();
+    });
     const etimsToggle = overlay.querySelector('#generateEtims');
     if (etimsToggle) {
       etimsToggle.checked = generateEtims;
@@ -2241,27 +2361,38 @@ async function showCheckoutModal(order) {
       const regRadio = overlay.querySelector('#etimsTypeRegistered');
       const walkInNotice = overlay.querySelector('#etimsWalkInNotice');
       const custFields = overlay.querySelector('#etimsCustomerFields');
+      const statusSlot = overlay.querySelector('#checkoutPtxStatus');
       const updateEtimsVisibility = () => {
         if (custOptions) custOptions.hidden = !generateEtims;
         const isWalkIn = walkInRadio ? walkInRadio.checked : true;
         if (walkInNotice) walkInNotice.hidden = !isWalkIn;
         if (custFields) custFields.hidden = isWalkIn;
+        if (saleKraDraft) {
+          saleKraDraft.enabled = generateEtims;
+          saleKraDraft.customerType = isWalkIn ? 'walkin' : 'registered';
+        }
       };
       if (walkInRadio && regRadio) {
         walkInRadio.onchange = updateEtimsVisibility;
         regRadio.onchange = updateEtimsVisibility;
       }
-      overlay.querySelector('#etimsName').value = etimsCustomer.name || '';
-      overlay.querySelector('#etimsPhone').value = etimsCustomer.phone || '';
-      overlay.querySelector('#etimsPin').value = etimsCustomer.pin || '';
-      overlay.querySelector('#etimsEmail').value = etimsCustomer.email || '';
-      overlay.querySelector('#etimsAddress').value = etimsCustomer.billing_address || '';
+      if (overlay.querySelector('#etimsName')) overlay.querySelector('#etimsName').value = etimsCustomer.name || '';
+      if (overlay.querySelector('#etimsPhone')) overlay.querySelector('#etimsPhone').value = etimsCustomer.phone || '';
+      if (overlay.querySelector('#etimsPin')) overlay.querySelector('#etimsPin').value = etimsCustomer.pin || '';
+      if (overlay.querySelector('#etimsEmail')) overlay.querySelector('#etimsEmail').value = etimsCustomer.email || '';
+      if (overlay.querySelector('#etimsAddress')) overlay.querySelector('#etimsAddress').value = etimsCustomer.address || '';
+      if (overlay.querySelector('#etimsClassCode')) overlay.querySelector('#etimsClassCode').value = etimsClassCode || '';
       etimsToggle.onchange = () => {
         generateEtims = etimsToggle.checked;
         updateEtimsVisibility();
         updateTaxInfo();
       };
       updateEtimsVisibility();
+      window.OraforgeEtims?.getStatus(false).then((st) => {
+        if (statusSlot && statusSlot.isConnected) {
+          statusSlot.innerHTML = window.OraforgeEtims.statusBadgeHtml(st);
+        }
+      }).catch(() => {});
     }
 
     customerPhoneInput.addEventListener('input', () => {
@@ -2300,7 +2431,7 @@ async function showCheckoutModal(order) {
     confirmBtn.addEventListener('click', async () => {
       if (checkoutBusy || confirmBtn.disabled) return;
       // Paint feedback before preflight, local persistence or payment work.
-      setBusy(true,generateEtims?'Checking eTIMS products and stock…':'Preparing your payment…');
+      setBusy(true, generateEtims ? 'Checking PawaTax Local SDK…' : 'Preparing your payment…');
       let errorField=null;
       try {
         await new Promise(resolve=>{
@@ -2322,19 +2453,22 @@ async function showCheckoutModal(order) {
         }
         if (generateEtims) {
           const isWalkIn = overlay.querySelector('#etimsTypeWalkIn')?.checked ?? true;
-          const custName = isWalkIn ? 'Walk-In' : overlay.querySelector('#etimsName').value.trim();
+          const custName = isWalkIn ? 'Walk-In Customer' : overlay.querySelector('#etimsName').value.trim();
           const custPin = isWalkIn ? 'NA' : overlay.querySelector('#etimsPin').value.trim().toUpperCase();
-          if (!custName) throw Error('Please enter the customer name.');
-          if (!custPin) throw Error('Please enter the customer KRA PIN.');
+          if (!custName) throw Error('Please enter the buyer name.');
+          if (!custPin) throw Error('Please enter the buyer KRA PIN.');
+          etimsClassCode = (overlay.querySelector('#etimsClassCode')?.value || '').trim();
+          if (etimsClassCode && !/^[A-Za-z0-9]{1,10}$/.test(etimsClassCode)) {
+            throw Error('KRA item classification code must be 1 to 10 letters or digits.');
+          }
           etimsCustomer = window.OraforgeEtimsCore.customer({
             name: custName,
             phone: isWalkIn ? '' : (overlay.querySelector('#etimsPhone').value.trim() || customerPhoneInput.value.trim()),
             pin: custPin,
             email: isWalkIn ? '' : overlay.querySelector('#etimsEmail').value.trim(),
-            billing_address: isWalkIn ? '' : overlay.querySelector('#etimsAddress').value.trim()
+            address: isWalkIn ? '' : overlay.querySelector('#etimsAddress').value.trim()
           });
-          etimsCustomer.remarks = isWalkIn ? '' : overlay.querySelector('#etimsRemarks').value.trim();
-          etimsRegistrationDetails = await window.OraforgeEtims.beforePayment(order, state.settings, etimsCustomer, selectedMethod, state.items, selectedTaxRate);
+          await window.OraforgeEtims.beforePayment(order, state.settings, etimsCustomer, selectedMethod, state.items, selectedTaxCode);
         }
         if (selectedMethod==='mpesa') {
           setBusy(true,'Sending M-Pesa prompt…');
@@ -2344,13 +2478,14 @@ async function showCheckoutModal(order) {
             throw Error('STK request failed: '+(payResult.data?.message || payResult.message || 'Please retry.'));
           renderProcessingView(cleanPhone,payResult);
         } else {
-          setBusy(true,'Saving your sale and preparing the receipt…');
+          setBusy(true, generateEtims ? 'Saving sale & signing KRA invoice…' : 'Saving your sale and preparing the receipt…');
           const paidOrder=await api('/api/order/pay',{method:'POST',body:{order_id:order.id,
-            payment_method:'cash',payment_ref:'CASH',tax_rate:selectedTaxRate,
+            payment_method:'cash',payment_ref:'CASH',tax_code:selectedTaxCode,tax_rate:selectedTaxRate,
             customer_phone:customerPhoneInput.value.trim(),generate_etims:generateEtims,
-            etims_customer:etimsCustomer,etims_shop_id:checkoutShop,etims_registration_details:etimsRegistrationDetails}});
+            etims_customer:etimsCustomer,etims_shop_id:checkoutShop,etims_classification_code:etimsClassCode}});
+          if (state.kraDrafts && order?.id) delete state.kraDrafts[order.id];
           overlay.remove();showReceiptModal(paidOrder,false,true);
-          window.OraforgeEtims?.afterPayment(paidOrder,state.settings);
+          window.OraforgeEtims?.afterPayment(paidOrder,state.settings,state.items);
           state.order=null;renderTicket();
         }
       } catch(error) {
@@ -2417,14 +2552,17 @@ async function showCheckoutModal(order) {
           const paidOrder = await api('/api/order/pay', {
             method:'POST',
             body:{order_id:order.id,payment_method:'mpesa',payment_ref:verified.payment_ref,
-              customer_phone:cleanPhone,tax_rate:selectedTaxRate,swifta_attempt_id:attemptId,swifta_checkout_id:checkoutId,
-              generate_etims:generateEtims, etims_customer:etimsCustomer, etims_shop_id:checkoutShop, etims_registration_details:etimsRegistrationDetails}
+              customer_phone:cleanPhone,tax_code:selectedTaxCode,tax_rate:selectedTaxRate,
+              swifta_attempt_id:attemptId,swifta_checkout_id:checkoutId,
+              generate_etims:generateEtims, etims_customer:etimsCustomer,
+              etims_shop_id:checkoutShop, etims_classification_code:etimsClassCode}
           });
           if (generation !== paymentPollGeneration) return;
+          if (state.kraDrafts && order?.id) delete state.kraDrafts[order.id];
           stopPaymentPoll();
           overlay.remove();
           showReceiptModal(paidOrder, false, true);
-          window.OraforgeEtims?.afterPayment(paidOrder, state.settings);
+          window.OraforgeEtims?.afterPayment(paidOrder, state.settings, state.items);
           state.order = null;
           renderTicket();
           return;
@@ -3833,6 +3971,7 @@ async function renderSettings() {
     </div>
   `;
 
+  await window.OraforgeEtims?.mountSettingsCard(root.querySelector(".settings-container"));
   await window.OraforgeOperations.backupUI(root.querySelector(".settings-container"));
 
   // Theme switch handlers
