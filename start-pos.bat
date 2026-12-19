@@ -1,4 +1,8 @@
 @echo off
-@rem Source-mode Windows launcher. Requires Node.js 22.13+ and Microsoft Edge or Chrome.
-call "%~dp0Start Oraforge POS.cmd"
-exit /b %ERRORLEVEL%
+title Oraforge POS - Local Browser
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0windows\start-source-pos.ps1"
+if errorlevel 1 (
+  echo.
+  echo Oraforge POS could not start. Read the message above and try again.
+  pause
+)
