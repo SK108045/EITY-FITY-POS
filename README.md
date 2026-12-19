@@ -8,15 +8,17 @@ This branch runs the POS as a **local web server** and stores operational data i
 
 ### Windows
 
-1. Install Node.js 22.13 or newer, plus Microsoft Edge or Google Chrome.
+1. Make sure Microsoft Edge or Google Chrome is installed.
 2. Extract or clone the complete repository folder.
 3. Double-click `start-pos.bat`.
+
+You do **not** need to install Node.js manually. The launcher uses a compatible Node.js runtime already on the computer or downloads and verifies a portable Node.js 24.24.0 runtime into the OraforgePOS data folder on first launch. An internet connection is needed for that first download when no compatible runtime is already available; after that, the POS server can start offline.
 
 The BAT starts the local server and opens the POS portal in a regular Edge/Chrome browser tab at `http://localhost:3000/pos`. It does not open an app-mode window or install a desktop application. Double-click `stop-pos.bat` when you are finished to stop the local server.
 
 ### Linux
 
-Requirements: Node.js 22.13 or newer, a desktop browser, and `xdg-open`.
+Requirements: a modern Linux desktop, a browser, and the standard `curl`, `tar`, and `sha256sum` utilities for the first-time runtime download (unless a compatible Node.js is already installed).
 
 ```bash
 chmod +x ./start-pos.sh ./stop-pos.sh
