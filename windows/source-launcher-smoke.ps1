@@ -22,6 +22,27 @@ foreach ($scriptPath in $scriptsToParse) {
     }
 }
 
+$runtimeData = Join-Path $env:LOCALAPPDATA 'OraforgePOS'
+$ensureNode = Join-Path $PSScriptRoot 'ensure-node.ps1'
+$systemNodeCommand = Get-Command node.exe -ErrorAction Stop
+$originalPath = $env:PATH
+$systemNodeDirectory = (Split-Path $systemNodeCommand.Source -Parent).TrimEnd('\')
+try {
+    $env:PATH = (($originalPath -split ';' | Where-Object {
+        $_ -and $_.Trim().TrimEnd('\') -ne $systemNodeDirectory
+    }) -join ';')
+    $portableNode = [string](& $ensureNode -DataRoot $runtimeData | Select-Object -Last 1)
+    if (-not $portableNode -or -not (Test-Path -LiteralPath $portableNode)) {
+        throw 'Windows portable Node runtime bootstrap did not return node.exe.'
+    }
+    $portableVersion = & $portableNode --version
+    if ($portableVersion -ne 'v24.24.0') { throw "Unexpected portable Node version: $portableVersion" }
+    & $portableNode -e "require('node:sqlite')" 2>$null
+    if ($LASTEXITCODE -ne 0) { throw 'Windows portable Node runtime is missing node:sqlite.' }
+} finally {
+    $env:PATH = $originalPath
+}
+
 $health = $null
 try {
     $result = & $launcher -NoBrowser
