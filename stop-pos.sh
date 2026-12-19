@@ -6,47 +6,29 @@ command -v node >/dev/null 2>&1 || {
   exit 1
 }
 
-node - http://127.0.0.1:3000/api/local/health <<'NODE'
-const healthUrl = process.argv[2];
-
-async function main() {
-  let response;
-  try {
-    response = await fetch(healthUrl);
-  } catch {
-    console.log('Oraforge POS is not running.');
-    return;
-  }
-
-  if (!response.ok) {
-    console.log('Oraforge POS is not running.');
-    return;
-  }
-
-  const health = await response.json();
-  if (health.app !== 'oraforge-pos' || health.storage !== 'sqlite' || !health.instance) {
-    console.error('Port 3000 is not serving the local SQLite POS. No process was stopped.');
-    process.exitCode = 1;
-    return;
-  }
-
-  const stopUrl = new URL('/api/local/stop', healthUrl);
-  const stopped = await fetch(stopUrl, {
-    method: 'POST',
-    headers: { 'X-POS-Instance': health.instance }
-  });
-
-  if (!stopped.ok) {
-    console.error('The local POS server refused the stop request.');
-    process.exitCode = 1;
-    return;
-  }
-
-  console.log('Oraforge POS server stopped.');
+health_url="http://127.0.0.1:3000/api/local/health"
+health_record="$(node -e 'fetch(process.argv[1]).then(async r => { if (!r.ok) process.exit(1); const h=await r.json(); console.log([h.app,h.storage,h.pid,h.instance].join("|")); }).catch(() => process.exit(1));' "$health_url" 2>/dev/null)" || {
+  echo "Oraforge POS is not running."
+  exit 0
 }
 
-main().catch(error => {
-  console.error('Could not stop Oraforge POS: ' + error.message);
-  process.exitCode = 1;
-});
-NODE
+IFS='|' read -r app storage pid instance <<< "$health_record"
+if [[ "$app" != "oraforge-pos" || "$storage" != "sqlite" || ! "$pid" =~ ^[0-9]+$ || -z "$instance" ]]; then
+  echo "Port 3000 is not serving the local SQLite POS. No process was stopped." >&2
+  exit 1
+fi
+
+process_cmdline="/proc/$pid/cmdline"
+[[ -r "$process_cmdline" ]] || {
+  echo "The responding server process could not be verified. No process was stopped." >&2
+  exit 1
+}
+server_cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+server_cmd="$(tr '\0' ' ' < "$process_cmdline")"
+if [[ "$server_cwd" != "$PWD/capacitor" && "$server_cmd" != *"dev-server.js"* ]]; then
+  echo "The server belongs to another folder. No process was stopped." >&2
+  exit 1
+fi
+
+node -e 'fetch(process.argv[1], {method:"POST", headers:{"X-POS-Instance":process.argv[2]}}).then(r => { if (!r.ok) { console.error("The local POS server refused the stop request."); process.exitCode=1; } else { console.log("Oraforge POS server stopped."); } }).catch(e => { console.error(e.message); process.exitCode=1; });' \
+  "http://127.0.0.1:3000/api/local/stop" "$instance"
