@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+APP_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+APP_DIR="$APP_ROOT/capacitor"
+
 command -v node >/dev/null 2>&1 || {
   printf 'Oraforge POS: Node.js is required to stop the local server.\n' >&2
   exit 1
@@ -25,7 +28,7 @@ process_cmdline="/proc/$pid/cmdline"
 }
 server_cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
 server_cmd="$(tr '\0' ' ' < "$process_cmdline")"
-if [[ "$server_cwd" != "$PWD/capacitor" && "$server_cmd" != *"dev-server.js"* ]]; then
+if [[ "$server_cwd" != "$APP_DIR" || "$server_cmd" != *"dev-server.js"* ]]; then
   echo "The server belongs to another folder. No process was stopped." >&2
   exit 1
 fi
