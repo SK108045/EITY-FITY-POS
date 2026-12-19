@@ -10,7 +10,7 @@ HEALTH_URL="http://127.0.0.1:3000/api/local/health"
 
 fail() { printf 'Oraforge POS: %s\n' "$*" >&2; exit 1; }
 
-[[ -f "$APP_DIR/dev-server.js" && -f "$APP_DIR/sqlite-store.js" ]] || fail "Could not find the POS desktop server files. Keep the complete repository together."
+[[ -f "$APP_DIR/dev-server.js" && -f "$APP_DIR/sqlite-store.js" ]] || fail "Could not find the local POS server files. Keep the complete repository together."
 [[ -f "$APP_DIR/www/sqlite-bridge.js" && -f "$APP_DIR/www/sqlite-desktop.js" ]] || fail "The browser SQLite bridge files are missing."
 
 command -v node >/dev/null 2>&1 || fail "Install Node.js 22.13 or newer."
