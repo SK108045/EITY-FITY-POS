@@ -27,26 +27,22 @@ try {
     catch [Threading.AbandonedMutexException] { $owned = $true }
     if (-not $owned) { throw 'Another Oraforge POS launch is starting. Please try again shortly.' }
 
-    foreach ($relative in @('capacitor\dev-server.js', 'capacitor\etims-windows.js', 'capacitor\sqlite-store.js', 'capacitor\www\sqlite-bridge.js', 'capacitor\www\sqlite-desktop.js')) {
+    foreach ($relative in @('capacitor\dev-server.js', 'capacitor\etims-windows.js', 'capacitor\sqlite-store.js', 'capacitor\www\sqlite-bridge.js', 'capacitor\www\sqlite-desktop.js', 'windows\ensure-node.ps1')) {
         if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $relative))) {
             throw 'POS server files or the browser SQLite bridge are missing. Keep the complete POS folder together.'
         }
     }
 
-    $node = Get-Command node.exe -ErrorAction SilentlyContinue
-    if (-not $node) { throw 'Node.js 22.13 or newer is required. Install Node.js, then double-click start-pos.bat again.' }
-    $nodeVersion = & $node.Source --version
-    if ($nodeVersion -notmatch '^v?(\d+)\.(\d+)') { throw 'Could not read the installed Node.js version.' }
-    $nodeMajor = [int]$Matches[1]
-    $nodeMinor = [int]$Matches[2]
-    if ($nodeMajor -lt 22 -or ($nodeMajor -eq 22 -and $nodeMinor -lt 13)) { throw 'Oraforge POS requires Node.js 22.13 or newer (for built-in SQLite support).' }
-    & $node.Source -e "require('node:sqlite')" 2>$null
-    if ($LASTEXITCODE -ne 0) { throw 'The installed Node.js does not provide node:sqlite. Install Node.js 22.13 or newer.' }
-
     New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
     $logRoot = Join-Path $dataRoot 'logs'
     New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $dataRoot 'backups') -Force | Out-Null
+    $nodeHelper = Join-Path $PSScriptRoot 'ensure-node.ps1'
+    if (-not (Test-Path -LiteralPath $nodeHelper)) { throw 'The portable Node runtime helper is missing from the Windows folder.' }
+    $nodeExe = [string](& $nodeHelper -DataRoot $dataRoot | Select-Object -Last 1)
+    if (-not $nodeExe -or -not (Test-Path -LiteralPath $nodeExe)) { throw 'Could not prepare the local Node runtime.' }
+    & $nodeExe -e "require('node:sqlite')" 2>$null
+    if ($LASTEXITCODE -ne 0) { throw 'The prepared Node runtime does not provide SQLite.' }
 
     # Preserve the existing profile for any browser-side data not yet imported.
     # Launch a normal Edge/Chrome browser tab, never an --app window.
@@ -99,7 +95,7 @@ try {
 
         $logName = 'source-' + [guid]::NewGuid().ToString('N')
         $serverPath = Join-Path $projectRoot 'capacitor\dev-server.js'
-        $process = Start-Process -FilePath $node.Source -ArgumentList ('"' + $serverPath + '"') -WorkingDirectory (Join-Path $projectRoot 'capacitor') -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logRoot ($logName + '.log')) -RedirectStandardError (Join-Path $logRoot ($logName + '.error.log')) -PassThru
+        $process = Start-Process -FilePath $nodeExe -ArgumentList ('"' + $serverPath + '"') -WorkingDirectory (Join-Path $projectRoot 'capacitor') -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logRoot ($logName + '.log')) -RedirectStandardError (Join-Path $logRoot ($logName + '.error.log')) -PassThru
 
         $deadline = [DateTime]::UtcNow.AddSeconds(25)
         do {
