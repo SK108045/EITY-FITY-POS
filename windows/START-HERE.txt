@@ -1,15 +1,18 @@
-# Oraforge POS — Windows
+Oraforge POS — Windows
 
-1. Extract the complete ZIP (do not run the EXE from inside the archive).
-2. Double-click `OraforgePOS.exe`.
-3. The POS opens in Edge or Chrome at `http://localhost:3000/pos`.
+1. Install Node.js 22.13 or newer.
+2. Make sure Microsoft Edge or Google Chrome is installed.
+3. Extract or clone the complete repository folder.
+4. Double-click start-pos.bat.
+
+The POS portal opens in a normal browser tab:
+http://localhost:3000/pos
 
 The local SQLite database and backups are stored in:
+%LOCALAPPDATA%\OraforgePOS\
 
-`%LOCALAPPDATA%\OraforgePOS\`
+Do not delete that folder when updating the POS. Export a backup from Settings -> Backup & restore before moving to another PC.
 
-Do not delete that folder when updating the application. Export a backup from **Settings → Backup & restore** before moving to another PC.
+To stop the local server, double-click stop-pos.bat.
 
-The app works offline for normal POS activity. Payment, SMS and eTIMS integrations need their respective services and credentials. The eTIMS helper is a separate Windows component.
-
-To stop the local server, close the POS browser windows and run `Stop POS.cmd`.
+Normal POS activity uses the local database and works offline. Payment, SMS and eTIMS integrations need their respective services and credentials. The eTIMS helper is a separate Windows component.
