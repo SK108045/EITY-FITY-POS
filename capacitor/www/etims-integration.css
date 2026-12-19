@@ -1,6 +1,6 @@
 .etims-checkout{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0;text-align:left;font-size:13px}
 .etims-checkout label,.etims-dialog label{display:block;margin:10px 0}
-.etims-checkout input:not([type=checkbox]),.etims-dialog input{display:block;width:100%;padding:8px;margin-top:5px;box-sizing:border-box}
+.etims-checkout input:not([type=checkbox]):not([type=radio]),.etims-dialog input:not([type=checkbox]):not([type=radio]),.etims-dialog select{display:block;width:100%;padding:8px;margin-top:5px;box-sizing:border-box}
 .etims-checkout p,.etims-dialog p{font-size:12px;line-height:1.5;color:var(--muted)}
 .qty-popup:has(.etims-checkout),.etims-dialog{max-height:90vh;overflow:auto}
 .etims-dialog{text-align:left!important;max-width:480px!important;width:100%;padding:24px;background:var(--panel,#fff);color:var(--ink,#222);border:1px solid var(--line,#ddd);border-radius:12px;box-sizing:border-box}
@@ -8,7 +8,42 @@
 .etims-dialog .qty-popup-actions{display:flex;gap:10px;margin-top:16px}
 .etims-dialog button{padding:10px 14px;border:1px solid var(--line,#ccc);border-radius:7px;cursor:pointer}
 .etims-dialog .primary{background:var(--primary,#173b29);color:var(--primary-fg,#fff)}
+
+/* POS Sale Box KRA / PawaTax panel */
+.ptx-sale-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--bg,#f8fafc);text-align:left}
+.ptx-sale-box-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ptx-sale-toggle{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer;margin:0}
+.ptx-sale-fields{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.ptx-sale-row{display:flex;flex-direction:column;gap:4px}
+.ptx-sale-row label{font-size:11px;font-weight:700;color:var(--muted);margin:0}
+.ptx-compact-field{width:100%;padding:7px 9px;font-size:12px;box-sizing:border-box}
+.ptx-buyer-switch{display:flex;gap:14px;font-size:12px;font-weight:600;color:var(--ink)}
+.ptx-buyer-switch label{display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin:0}
+.ptx-reg-inputs{display:flex;flex-direction:column;gap:6px}
+.ptx-sale-hint{margin:2px 0 0;font-size:11px;line-height:1.4;color:var(--muted)}
+.ptx-sale-hint-err{color:var(--danger,#dc2626)}
+
+/* Status pills */
+.ptx-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.ptx-pill-ok{background:#dcfce7;color:#166534}
+.ptx-pill-warn{background:#fef3c7;color:#92400e}
+.ptx-pill-err{background:#fee2e2;color:#991b1b}
+.ptx-pill-muted{background:var(--line,#e5e7eb);color:var(--muted,#4b5563)}
+
+/* Settings & Info panels */
+.ptx-status-panel{padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);line-height:1.5}
+.ptx-status-ok{border-color:#86efac;background:#f0fdf4;color:#14532d}
+.ptx-status-warn{border-color:#fcd34d;background:#fffbeb;color:#78350f}
+.ptx-status-err{border-color:#fca5a5;background:#fef2f2;color:#7f1d1d}
+.ptx-class-option{display:block;width:100%;text-align:left;padding:6px 8px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font-size:12px}
+.ptx-class-option:hover{background:var(--panel)}
+.ptx-kv-list{display:flex;flex-direction:column;gap:6px;margin-top:10px;font-size:13px}
+.ptx-kv-list > div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:4px}
+
+/* Receipt fiscal block */
 .receipt-etims{border-top:1px dashed #888;margin-top:9px;padding:8px 0;break-inside:avoid;overflow-wrap:anywhere}
+.receipt-etims-foot{font-size:11px;color:var(--muted,#555);margin:6px 0 0;text-align:center}
+.etims-error-text{color:var(--danger,#dc2626);font-size:12px;margin:6px 0}
 .receipt-kra-qr{display:block;width:145px;height:145px;object-fit:contain;margin:12px auto}
 .etims-workspace{padding:20px;background:var(--panel,#fff);border:1px solid var(--line,#ddd);border-radius:14px;overflow:auto}
 .etims-workspace table{width:100%;border-collapse:collapse;min-width:650px}
@@ -17,57 +52,13 @@
 .etims-workspace [role=status]{margin:12px 0}
 @media print{.receipt-etims,.receipt-kra-qr{display:block!important}.receipt-kra-qr{max-width:40mm;max-height:40mm}.etims-manage-receipt{display:none!important}}
 
-/* KRA invoice processing: no premature final POS thermal receipt. */
+/* KRA invoice processing indicator */
 .receipt #receiptPrintBtn:disabled{opacity:.56!important;cursor:wait!important;filter:grayscale(.4)}
 .receipt #receiptPrintBtn:disabled:hover{transform:none!important}
-
-/* eTIMS Live Progress Animation */
-.etims-progress-container {
-  margin: 12px 0 8px;
-  padding: 12px;
-  background: var(--card, #f8fafc);
-  border: 1px solid var(--line, #e2e8f0);
-  border-radius: 8px;
-  text-align: center;
-}
-.etims-progress-bar {
-  height: 6px;
-  background: #e2e8f0;
-  border-radius: 3px;
-  overflow: hidden;
-  margin: 8px 0;
-  position: relative;
-}
-.etims-progress-bar-fill {
-  height: 100%;
-  width: 100%;
-  background: linear-gradient(90deg, #10b981, #059669, #34d399, #10b981);
-  background-size: 200% 100%;
-  animation: etimsShimmer 1.5s infinite linear;
-  border-radius: 3px;
-}
-@keyframes etimsShimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-.etims-progress-status {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--primary, #0f766e);
-}
-.etims-spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid #cbd5e1;
-  border-top-color: #0f766e;
-  border-radius: 50%;
-  animation: etimsSpin 0.8s linear infinite;
-  display: inline-block;
-}
-@keyframes etimsSpin {
-  to { transform: rotate(360deg); }
-}
+.etims-progress-container{margin:12px 0 8px;padding:12px;background:var(--card,#f8fafc);border:1px solid var(--line,#e2e8f0);border-radius:8px;text-align:center}
+.etims-progress-bar{height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;margin:8px 0;position:relative}
+.etims-progress-bar-fill{height:100%;width:100%;background:linear-gradient(90deg,#10b981,#059669,#34d399,#10b981);background-size:200% 100%;animation:etimsShimmer 1.5s infinite linear;border-radius:3px}
+@keyframes etimsShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.etims-progress-status{display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;font-weight:600;color:var(--primary,#0f766e)}
+.etims-spinner{width:14px;height:14px;border:2px solid #cbd5e1;border-top-color:#0f766e;border-radius:50%;animation:etimsSpin .8s linear infinite;display:inline-block}
+@keyframes etimsSpin{to{transform:rotate(360deg)}}

@@ -1,145 +1,380 @@
-/* Shared fiscal contract. No fiscal identifiers or QR codes are generated here. */
+/* Shared PawaTax Local SDK fiscal contract.
+ * Supports all 5 KRA/PawaTax tax codes (A, B, C, D, E) and item classification codes.
+ * No fiscal identifiers or QR codes are fabricated here — all signing happens in PawaTaxLocal.exe.
+ */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.OraforgeEtimsCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+
+  const TAX_CODES = [
+    { code: 'A', name: 'Exempt', rate: 0, label: 'A — Exempt (0%)', supported: true },
+    { code: 'B', name: '16% VAT', rate: 16, label: 'B — 16% VAT (included)', supported: true },
+    { code: 'C', name: 'Zero-rated', rate: 0, label: 'C — Zero-rated (0%)', supported: true },
+    { code: 'D', name: 'Non-VAT', rate: 0, label: 'D — Non-VAT (0%)', supported: true },
+    { code: 'E', name: '8% VAT', rate: 8, label: 'E — 8% VAT (included)', supported: true },
+  ];
+
+  const TAX_CODE_MAP = Object.fromEntries(TAX_CODES.map((entry) => [entry.code, entry]));
+
+  const escape = (value) =>
+    String(value ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }[c]));
+
   function text(value, max = 240) {
     const result = String(value ?? '').trim();
-    if (result.length > max || /[\u0000-\u001f]/.test(result)) throw Error('Invalid invoice field.');
+    if (result.length > max || /[\u0000-\u001f]/.test(result)) {
+      throw Error('Invalid invoice field.');
+    }
     return result;
   }
+
   function cents(value) {
-    if (!Number.isSafeInteger(value) || value < 0) throw Error('Invoice amounts must be non-negative integer cents.');
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw Error('Invoice amounts must be non-negative integer cents.');
+    }
     return value;
   }
+
+  function normalizeTaxCode(code, fallback = 'D') {
+    const upper = String(code ?? '').trim().toUpperCase();
+    if (TAX_CODE_MAP[upper]) return upper;
+    if (code === undefined || code === null || code === '') {
+      const fb = String(fallback ?? 'D').trim().toUpperCase();
+      if (TAX_CODE_MAP[fb]) return fb;
+    }
+    throw Error('Select a valid KRA tax classification (A, B, C, D, or E).');
+  }
+
+  function taxInfo(code) {
+    return TAX_CODE_MAP[normalizeTaxCode(code, 'D')];
+  }
+
+  function taxRateForCode(code) {
+    return taxInfo(code).rate;
+  }
+
+  function taxCodeForRate(rate, fallback = 'D') {
+    const n = Number(rate);
+    if (n === 16) return 'B';
+    if (n === 8) return 'E';
+    if (n === 0) {
+      const fb = String(fallback || 'D').trim().toUpperCase();
+      return ['A', 'C', 'D'].includes(fb) ? fb : 'D';
+    }
+    return normalizeTaxCode(fallback, 'D');
+  }
+
+  function taxOptionsMarkup(selectedCode = 'D', codes = TAX_CODES) {
+    const active = normalizeTaxCode(selectedCode, 'D');
+    return (Array.isArray(codes) && codes.length ? codes : TAX_CODES)
+      .filter((row) => row.supported !== false && TAX_CODE_MAP[String(row.code || '').toUpperCase()])
+      .map((row) => {
+        const code = String(row.code).toUpperCase();
+        const fallback = TAX_CODE_MAP[code];
+        const rate = Number.isFinite(Number(row.rate)) ? Number(row.rate) : fallback.rate;
+        const name = row.name || fallback.name;
+        const suffix = rate > 0 ? `${rate}% included` : '0%';
+        return `<option value="${escape(code)}" ${active === code ? 'selected' : ''}>${escape(`${code} — ${name} (${suffix})`)}</option>`;
+      })
+      .join('');
+  }
+
   function customer(input = {}) {
-    const pin = text(input.pin || input.customer_kra_pin, 11).toUpperCase();
-    if (pin && pin !== 'NA' && !/^[A-Z]\d{9}[A-Z]$/.test(pin)) throw Error('Enter a valid customer KRA PIN or leave it blank.');
+    const rawPin = text(input.pin || input.customer_kra_pin, 30).toUpperCase();
+    const pin = rawPin || 'NA';
+    if (pin !== 'NA' && !/^[A-Z]\d{9}[A-Z]$/.test(pin)) {
+      throw Error('Enter a valid customer KRA PIN (e.g. A012345678Z) or choose Walk-In.');
+    }
     const email = text(input.email || input.customer_email, 120);
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw Error('Enter a valid customer email.');
-    // The optional POS name is not a KRA-validated identity. Only include it
-    // when entered so older stored fiscal snapshots retain their exact digest.
-    const name = text(input.name, 120);
-    return {pin, phone: text(input.phone || input.customer_phone, 40), email,
-      billing_address: text(input.billing_address || input.customer_billing_address, 240),
-      ...(name ? {name} : {}), ...(input.remarks ? {remarks:text(input.remarks,500)} : {})};
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw Error('Enter a valid customer email.');
+    }
+    const name = text(input.name || input.customer_name, 100) || 'Walk-In Customer';
+    const address = text(input.address || input.billing_address || input.customer_billing_address, 240);
+    const phone = text(input.phone || input.customer_phone, 40);
+    return {
+      pin,
+      name,
+      phone,
+      email,
+      address,
+      billing_address: address,
+    };
   }
-  function snapshot(order, shopId, settings = {}, details = {}) {
-    if (order.status !== 'paid' || order.is_quote || order.order_type === 'quote') throw Error('Only completed sales can be invoiced.');
-    if (!Number.isSafeInteger(Number(order.id)) || Number(order.id) <= 0 || !order.ticket_no) throw Error('Missing POS receipt identity.');
-    const items = (order.items || []).map(item => {
-      const qty = Number(item.qty), price = cents(Number(item.unit_price_cents));
-      const total = cents(Number(item.line_total_cents));
-      if (!Number.isFinite(qty) || qty <= 0 || !item.name || Math.round(qty * price) !== total) throw Error('Sale line amounts do not reconcile.');
-      return {name: text(item.name), description: [item.description, item.variant_info, item.note, item.batch_no && 'Batch: '+item.batch_no].filter(Boolean).join(' · ').slice(0,1000),
-        quantity: qty, unit_price_cents: price, line_total_cents: total};
+
+  function mapPaymentMethod(method) {
+    const norm = String(method || 'cash').trim().toLowerCase();
+    if (norm === 'cash') return 'cash';
+    if (norm === 'mpesa' || norm === 'm-pesa' || norm === 'mobile_money') return 'mobile_money';
+    if (norm === 'card' || norm === 'debit_card') return 'debit_card';
+    if (norm === 'credit') return 'credit';
+    if (norm === 'cash/credit') return 'cash/credit';
+    if (norm === 'cheque' || norm === 'bank_check') return 'bank_check';
+    return 'other';
+  }
+
+  function allocateFixedDiscountCents(lineTotals, totalDiscountCents) {
+    const totalGross = lineTotals.reduce((s, v) => s + v, 0);
+    if (!totalDiscountCents || totalGross <= 0) return lineTotals.map(() => 0);
+    const capped = Math.min(totalDiscountCents, totalGross);
+    const shares = lineTotals.map((gross) => Math.floor((capped * gross) / totalGross));
+    let remainder = capped - shares.reduce((s, v) => s + v, 0);
+    // Distribute rounding cents to lines with available headroom, largest first.
+    const order = lineTotals
+      .map((gross, idx) => ({ idx, gross }))
+      .sort((a, b) => b.gross - a.gross);
+    for (const entry of order) {
+      if (remainder <= 0) break;
+      const room = lineTotals[entry.idx] - shares[entry.idx];
+      if (room > 0) {
+        const give = Math.min(room, remainder);
+        shares[entry.idx] += give;
+        remainder -= give;
+      }
+    }
+    return shares;
+  }
+
+  function sanitizeIdempotencyKey(raw) {
+    return String(raw || '')
+      .replace(/[^A-Za-z0-9_.:-]/g, '-')
+      .slice(0, 128);
+  }
+
+  function buildPawaTaxInvoice(order, details = {}, options = {}) {
+    if (!order || order.status !== 'paid' || order.is_quote || order.order_type === 'quote') {
+      throw Error('Only completed paid sales can be invoiced.');
+    }
+    const receiptNo = text(order.ticket_no, 100);
+    if (!receiptNo) throw Error('Missing POS receipt number.');
+
+    const rawItems = Array.isArray(order.items) ? order.items : [];
+    if (!rawItems.length) throw Error('The sale has no items.');
+    if (rawItems.length > 500) throw Error('An invoice can contain at most 500 items.');
+
+    const products = Array.isArray(options.products) ? options.products : [];
+    const saleTaxCode = normalizeTaxCode(
+      options.tax_code || order.tax_code || taxCodeForRate(order.tax_rate, options.default_tax_code || 'D'),
+      options.default_tax_code || 'D'
+    );
+    const defaultClassCode = String(
+      options.classification_code || order.etims_classification_code || ''
+    ).trim();
+    if (defaultClassCode && !/^[A-Za-z0-9]{1,10}$/.test(defaultClassCode)) {
+      throw Error('KRA item classification code must be 1 to 10 letters or digits.');
+    }
+
+    const buyer = customer({
+      name: details.name ?? order.etims_customer?.name ?? order.customer_name,
+      pin: details.pin ?? order.etims_customer?.pin ?? order.customer_kra_pin,
+      phone: details.phone ?? order.etims_customer?.phone ?? order.customer_phone,
+      email: details.email ?? order.etims_customer?.email ?? order.customer_email,
+      address: details.address ?? details.billing_address ?? order.etims_customer?.address ?? order.etims_customer?.billing_address ?? order.customer_billing_address,
     });
-    if (!items.length) throw Error('The sale has no items.');
-    const subtotal = cents(Number(order.subtotal_cents)), discount = cents(Number(order.discount_cents || 0));
-    const total = cents(Number(order.total_cents)), tax = cents(Number(order.tax_cents || 0));
-    if (items.reduce((sum, item) => sum + item.line_total_cents, 0) !== subtotal || subtotal - discount !== total || tax > total) throw Error('Invoice total does not match the POS sale.');
-    const type = order.discount_type || 'fixed', value = Number(order.discount_value || 0);
-    if (!['percent','fixed'].includes(type) || !Number.isFinite(value) || value < 0 ||
-        Math.min(subtotal, Math.round(type === 'percent' ? subtotal * value / 100 : value * 100)) !== discount) throw Error('Discount does not reconcile with the sale.');
-    return {version: 1, shop_id: text(shopId, 140), sale_id: Number(order.id), receipt_no: text(order.ticket_no, 100),
-      seller_pin: text(order.etims_seller_pin ?? settings.kra_pin, 20).toUpperCase(), customer: customer({...order, ...details}), items,
-      subtotal_cents: subtotal, discount: {type, value, amount_cents: discount}, total_cents: total,
-      tax_cents: tax, tax_rate: Number(order.tax_rate || 0), currency: 'KES',
-      payment_method: text(order.payment_method, 40), payment_ref: text(order.payment_ref, 100), paid_at: order.paid_at};
+
+    const discountType = order.discount_type || 'fixed';
+    const discountValue = Number(order.discount_value || 0);
+    const discountCents = Math.max(0, Number(order.discount_cents || 0));
+    const usePercentDiscount = discountType === 'percent' && Number.isFinite(discountValue) && discountValue > 0;
+
+    const lineTotals = rawItems.map((item) => {
+      const qty = Number(item.qty);
+      const unitCents = cents(Number(item.unit_price_cents));
+      const lineCents = cents(Number(item.line_total_cents));
+      if (!Number.isFinite(qty) || qty <= 0 || !item.name || Math.round(qty * unitCents) !== lineCents) {
+        throw Error('Sale line amounts do not reconcile.');
+      }
+      return lineCents;
+    });
+
+    const fixedAllocations = !usePercentDiscount && discountCents > 0
+      ? allocateFixedDiscountCents(lineTotals, discountCents)
+      : rawItems.map(() => 0);
+
+    const items = rawItems.map((item, idx) => {
+      const product = products.find((p) => Number(p.id) === Number(item.menu_item_id));
+      const itemCode = text(
+        item.item_code || item.sku || product?.sku || `ITEM-${item.menu_item_id || idx + 1}`,
+        100
+      );
+      const itemName = text(
+        item.variant_info ? `${item.name} (${item.variant_info})` : item.name,
+        200
+      );
+      const qty = Number(Number(item.qty).toFixed(6));
+      const unitPrice = Number((Number(item.unit_price_cents) / 100).toFixed(2));
+      const itemTaxCode = normalizeTaxCode(item.tax_code || product?.tax_code || saleTaxCode, saleTaxCode);
+      const line = {
+        item_code: itemCode,
+        name: itemName,
+        quantity: qty,
+        unit_price: unitPrice,
+        tax_code: itemTaxCode,
+      };
+      const cls = String(item.classification_code || product?.classification_code || defaultClassCode).trim();
+      if (cls) {
+        if (!/^[A-Za-z0-9]{1,10}$/.test(cls)) {
+          throw Error(`Invalid KRA classification code "${cls}" on ${itemName}.`);
+        }
+        line.classification_code = cls;
+      }
+      if (usePercentDiscount) {
+        line.discount_rate = Number(Math.min(100, Math.max(0, discountValue)).toFixed(4));
+      } else if (fixedAllocations[idx] > 0) {
+        line.discount_amount = Number((fixedAllocations[idx] / 100).toFixed(2));
+      }
+      return line;
+    });
+
+    return {
+      external_id: receiptNo,
+      currency: 'KES',
+      customer: {
+        pin: buyer.pin,
+        name: buyer.name,
+        phone: buyer.phone,
+        email: buyer.email,
+        address: buyer.address,
+      },
+      items,
+      payment_method: mapPaymentMethod(order.payment_method),
+    };
   }
+
   function qr(value) {
     if (!value) return '';
     const str = String(value);
-    if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(str) && str.length < 500000) return str;
-    let url;
-    try { url = new URL(str); } catch (_) { throw Error('Invalid official QR image.'); }
-    if (url.protocol !== 'https:' || !(url.hostname === 'kra.go.ke' || url.hostname.endsWith('.kra.go.ke')) || url.username || url.password) throw Error('QR image must come from KRA.');
-    return url.href;
-  }
-  function fiscal(input = {}, source = 'manual') {
-    const result = {};
-    for (const key of ['cu_invoice_number','scu_id','receipt_signature','invoice_number','invoice_date']) result[key] = text(input[key], 160);
-    if (!result.cu_invoice_number || !/^[A-Za-z0-9][A-Za-z0-9/_ .:-]{2,159}$/.test(result.cu_invoice_number)) throw Error('Enter the genuine CU Invoice Number shown by KRA.');
-    result.qr_image = qr(input.qr_image);
-    if (['portal','windows'].includes(source) && (!result.scu_id || !result.receipt_signature || !result.invoice_date || !result.invoice_number || !result.qr_image)) throw Error('The KRA invoice is incomplete. Open the official invoice or enter its details manually.');
-    if (source === 'windows') {
-      if (input.local_issuance_status !== 'issued') throw Error('The Windows client has not confirmed local issuance.');
-      result.local_issuance_status = 'issued';
-      result.kra_acceptance_status = input.kra_acceptance_status === 'accepted' ? 'accepted' : 'unverified';
-      result.qr_payload = text(input.qr_payload, 2000);
-      result.original_pdf_sha256 = text(input.original_pdf_sha256, 64);
-      result.original_qr_sha256 = text(input.original_qr_sha256, 64);
+    if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(str) && str.length < 1_000_000) {
+      return str;
     }
-    result.source = source;
-    return result;
+    try {
+      const url = new URL(str);
+      if (url.protocol === 'https:' && (url.hostname === 'kra.go.ke' || url.hostname.endsWith('.kra.go.ke'))) {
+        return url.href;
+      }
+    } catch (_) {}
+    return '';
   }
-  function transition(record, action, now) {
-    if (!record) throw Error('Invoice request not found.');
-    const next = {...record, updated_at: now, history: [...(record.history || [])]};
-    const generated = record.status === 'generated' || Boolean(record.fiscal?.cu_invoice_number);
-    if (action.type === 'start') {
-      if (generated) throw Error('This sale already has a CU Invoice Number. Duplicate generation is blocked.');
-      if (record.status !== 'pending') throw Error('Check the existing KRA invoice before attempting another.');
-      next.status = 'review_required'; next.attempt_id = action.attempt_id;
-      next.history.push({at:now, event:'popup_requested', attempt_id:action.attempt_id});
-    } else if (action.type === 'checked_absent') {
-      if (generated) throw Error('Generated invoices cannot be reset.');
-      if (record.status !== 'review_required' || !text(action.reason,500)) throw Error('Record the existing invoice check before retrying.');
-      next.status = 'pending'; next.attempt_id = null;
-      next.history.push({at:now, event:'checked_absent', reason:action.reason, actor:action.actor});
-    } else if (action.type === 'capture') {
-      const value = fiscal(action.fiscal, action.source);
-      if (generated && record.fiscal.cu_invoice_number !== value.cu_invoice_number) throw Error('A different CU Invoice Number is already saved.');
-      if (['portal','windows'].includes(action.source) && (action.attempt_id !== record.attempt_id || action.digest !== record.digest || action.total_cents !== record.snapshot.total_cents)) throw Error('KRA confirmation does not match this sale attempt.');
-      next.status = 'generated';
-      // A late automatic result may complete a manually saved CU, without erasing it.
-      next.fiscal = {...record.fiscal, ...Object.fromEntries(Object.entries(value).filter(([,v]) => v !== ''))};
-      next.history.push({at:now, event:'invoice_saved', source:action.source, actor:action.actor});
-    } else throw Error('Unsupported invoice action.');
-    return next;
+
+  function fiscalFromPawaTax(response, fallbackTaxCode = '') {
+    const inv = response?.invoice || response?.data || response || {};
+    const branch = response?.branch || {};
+    const invoiceNo = text(inv.invoice_number || inv.cu_invoice_number || '', 160);
+    if (!invoiceNo) throw Error('PawaTax Local did not return a fiscal invoice number.');
+
+    const signature = text(inv.receipt_signature || '', 160);
+    const sdcId = text(branch.sdc_id || inv.sdc_id || inv.scu_id || '', 160);
+    const createdAt = inv.created_at
+      ? (typeof inv.created_at === 'number'
+        ? new Date(inv.created_at * 1000).toLocaleString('en-GB')
+        : String(inv.created_at))
+      : new Date().toLocaleString('en-GB');
+
+    return {
+      source: 'pawatax_local',
+      pawatax_invoice_id: String(inv.id || ''),
+      cu_invoice_number: invoiceNo,
+      invoice_number: invoiceNo,
+      scu_id: sdcId,
+      sdc_id: sdcId,
+      receipt_signature: signature,
+      invoice_date: createdAt,
+      qr_image: qr(response?.qr_image || ''),
+      qr_url: String(response?.qr_url || inv.qr_url || ''),
+      environment: String(inv.environment || branch.environment || ''),
+      kra_status: String(inv.kra_status || 'pending_submission'),
+      local_issuance_status: 'issued',
+      tax_code: fallbackTaxCode || '',
+      tot_amt: inv.tot_amt ?? null,
+      tax_amt: inv.tax_amt ?? null,
+      replayed: Boolean(response?.replayed),
+    };
   }
+
   function receipt(record) {
     if (!record) return '';
     const f = record.fiscal;
+
     if (!f?.cu_invoice_number) {
-      const stateMsg = record.helper_state ? record.helper_state.replaceAll('_',' ') : record.status === 'pending' ? 'Queued for signing' : 'Processing invoice';
+      if (record.status === 'failed' || record.helper_error) {
+        return `<section class="receipt-etims receipt-etims-error">
+          <p><strong>KRA eTIMS (PawaTax Local)</strong></p>
+          <p class="etims-error-text">${escape(record.helper_error || 'Invoice signing did not complete yet.')}</p>
+          <small style="color:var(--muted,#64748b);font-size:11px;">Your POS payment is saved. Use Retry KRA Invoice below once PawaTax Local is ready.</small>
+        </section>`;
+      }
+      const stateMsg = record.helper_state
+        ? record.helper_state.replaceAll('_', ' ')
+        : 'Signing locally with PawaTax Local…';
       return `<section class="receipt-etims">
         <div class="etims-progress-container">
           <div class="etims-progress-status">
             <span class="etims-spinner"></span>
-            <span>Signing with KRA eTIMS…</span>
+            <span>Signing KRA invoice with PawaTax Local…</span>
           </div>
           <div class="etims-progress-bar">
             <div class="etims-progress-bar-fill"></div>
           </div>
-          <small style="color:var(--muted,#64748b);font-size:11px;text-transform:capitalize;">${escape(stateMsg)}</small>
+          <small style="color:var(--muted,#64748b);font-size:11px;">${escape(stateMsg)}</small>
         </div>
-        ${record.helper_error ? `<p style="color:var(--danger,#ef4444);font-size:12px;margin-top:6px;">${escape(record.helper_error)}</p>` : ''}
       </section>`;
     }
-    const rows = [['CU Invoice Number',f.cu_invoice_number],['SCU ID',f.scu_id],['Receipt Signature',f.receipt_signature],['Invoice Number',f.invoice_number],['Invoice Date',f.invoice_date]];
-    return `<section class="receipt-etims"><p><strong>KRA eTIMS</strong>${f.source === 'manual' ? ' · Manually recorded' : ''}</p>${rows.filter(([,v])=>v).map(([k,v])=>`<div class="receipt-line"><span>${k}</span><span>${escape(v)}</span></div>`).join('')}${f.source==='windows'?`<p>Issued by eTIMS Windows Client${f.kra_acceptance_status==='accepted'?' · KRA upload accepted':''}</p>`:''}${f.qr_image ? `<img class="receipt-kra-qr" alt="Official KRA QR code" src="${escape(qr(f.qr_image))}">` : '<p>Official QR not captured. Refer to the KRA invoice.</p>'}</section>`;
+
+    const taxCodeLabel = f.tax_code && TAX_CODE_MAP[f.tax_code] ? TAX_CODE_MAP[f.tax_code].label : f.tax_code;
+    const rows = [
+      ['CU / Fiscal Invoice', f.cu_invoice_number],
+      ['SDC / SCU ID', f.scu_id || f.sdc_id],
+      ['Receipt Signature', f.receipt_signature],
+      ['Tax Classification', taxCodeLabel],
+      ['Invoice Date', f.invoice_date],
+    ];
+    const envBadge = f.environment === 'sandbox' ? ' · Sandbox' : '';
+    const qrSrc = qr(f.qr_image);
+    const sourceLine = f.source === 'pawatax_local'
+      ? '<p class="receipt-etims-foot">Signed by PawaTax Local · KRA upload handled by PawaTax Desktop</p>'
+      : f.source === 'manual'
+        ? '<p class="receipt-etims-foot">Manually recorded KRA invoice</p>'
+        : '';
+
+    return `<section class="receipt-etims">
+      <p><strong>KRA eTIMS Tax Invoice</strong>${escape(envBadge)}</p>
+      ${rows
+        .filter(([, v]) => Boolean(v))
+        .map(([k, v]) => `<div class="receipt-line"><span>${escape(k)}</span><span>${escape(v)}</span></div>`)
+        .join('')}
+      ${sourceLine}
+      ${qrSrc
+        ? `<img class="receipt-kra-qr" alt="Official KRA QR code" src="${escape(qrSrc)}">`
+        : '<p class="receipt-etims-foot">Official QR image unavailable. View this invoice in PawaTax Desktop.</p>'}
+    </section>`;
   }
-  function windowsSnapshot(order, shopId, settings = {}, details = {}) {
-    const sale=snapshot(order,shopId,settings,details);
-    if (!sale.customer.name) sale.customer.name = 'Walk-In Customer';
-    if (!sale.customer.pin) sale.customer.pin = 'NA';
-    if (sale.tax_rate !== 0 && sale.tax_rate !== 16) throw Error('Supported eTIMS tax rates are Non-VAT (0%) and VAT (16%).');
-    sale.version=2;
-    if(details.remarks) sale.customer.remarks=text(details.remarks,500);
-    const taxCode = sale.tax_rate === 16 ? 'B' : 'D';
-    sale.items=sale.items.map((line,index)=>{
-      const item=order.items[index];
-      // Price and quantity never form part of a product identity.
-      const productKey=item.etims_product_key || (item.menu_item_id ? 'catalog:'+item.menu_item_id : 'manual:'+text(item.name).toLowerCase());
-      return {...line,tax_code:item.tax_code || taxCode,product_key:text(productKey+(item.variant_info?'|variant:'+item.variant_info:''),200),
-        registration:item.etims_registration || {},inventory:item.etims_inventory || {},
-        ...(item.expiry_date?{expiry_date:text(item.expiry_date,20)}:{}),...(item.batch_no?{batch_no:text(item.batch_no,80)}:{})};
-    });
-    return sale;
-  }
-  return {escape, customer, snapshot, windowsSnapshot, fiscal, transition, receipt, qr};
+
+  return {
+    TAX_CODES,
+    TAX_CODE_MAP,
+    escape,
+    text,
+    cents,
+    normalizeTaxCode,
+    taxInfo,
+    taxRateForCode,
+    taxCodeForRate,
+    taxOptionsMarkup,
+    customer,
+    mapPaymentMethod,
+    allocateFixedDiscountCents,
+    sanitizeIdempotencyKey,
+    buildPawaTaxInvoice,
+    fiscalFromPawaTax,
+    qr,
+    receipt,
+  };
 });
